@@ -439,6 +439,13 @@ feature · swarm 플레이북과 attack-the-premise 원칙)과 「주석이 약�
 (modules · edges · history · unverified, 연결마다 근거 파일:줄)이고 페이지는 그것을 읽어 그린다. 계획이 모듈 간 통신을 바꿨으면
 Sonnet 서브에이전트가 edges.json 만 고치고 history 를 쌓아 같은 주소로 다시 게시한다. 바뀐 것이 없으면 보고에 그렇게 적는다.
 
+2026-11-30 — 기능을 구현하면 Aside 클릭 E2E 를 codex 로 돌리고 리뷰가 그 증적을 확인한다(1.12.0). 사용자 「기능 추가된 것들을 명세해서
+E2E 검증을 Aside 를 통해서 할 수 있도록 GPT 를 써서 · 리뷰를 놓치고 싶지 않아서」. `/go:plan` 초안에 「E2E 시나리오」 절(기능마다 조작 ·
+기대 화면 · 기대 요청 · 판정)과 「E2E」 단계를 둔다. `/go:start` 2-c 가 구현 · 배포 뒤 명세를 `docs/E2E-<slug>.md` 로 확정하고, codex 가
+Aside CLI 로 실제 브라우저를 눌러 `result.tsv` 와 캡처를 남긴다(보이는 요소로 판정 · 대조군 하나 · 시험 객체 정리). 이 세션이 FAIL 을
+제품 결함 · 시나리오 결함 · 데이터 없음으로 갈라 고치고 FAIL 만 다시 돈다. `/go:review` 는 E2E 증적이 비었거나 FAIL 이 남으면 must_fix 로
+막고, E2E 에서 고친 영역을 적대적 리뷰 집중 영역에 넣는다.
+
 `plugins/` 아래의 예전 플러그인 넷은 지우지 않고 그대로 둔다. 마지막 활성 상태는 태그
 [`archive/go-chain-2026-10-10`](https://github.com/jwjinn/go-skill/tree/archive/go-chain-2026-10-10) 에 있다. `go` 를 쓰면서
 `go-review` 를 다시 걸면 완주 훅이 두 번 돈다. 되살릴 때는 `go` 를 먼저 내린다.
