@@ -29,10 +29,13 @@ has "plan: 문서와 코드가 다르면 코드"       "$G/skills/plan/SKILL.md"
 has "start 워커: 규칙 파일을 읽는다"        "$G/skills/start/SKILL.md" '`AGENTS.md` 와 `CLAUDE.md` 를 읽는다'
 has "README: 정본 하나 · 포인터"            "$R/README.md"             "정본은 하나이고 다른 파일은 그것을 가리키는 포인터"
 
-echo "=== 사람만 부르는 스킬 · E2E 정본"
-has "start: disable-model-invocation"    "$G/skills/start/SKILL.md"    "disable-model-invocation: true"
-has "ship-e2e: disable-model-invocation" "$G/skills/ship-e2e/SKILL.md" "disable-model-invocation: true"
-for s in plan start ship-e2e; do has "$s: e2e-rules.md 를 가리킨다" "$G/skills/$s/SKILL.md" "e2e-rules.md"; done
+echo "=== E2E 정본 · 시험 서버 검증 단계"
+for s in plan start; do
+  has "$s: e2e-rules.md 를 가리킨다"   "$G/skills/$s/SKILL.md" "e2e-rules.md"
+  has "$s: 「시험 서버 검증」 단계"     "$G/skills/$s/SKILL.md" "「시험 서버 검증」"
+done
+has "plan 템플릿: 시험 서버 검증 줄"   "$G/skills/plan/SKILL.md" "- [ ] 시험 서버 검증 — 이 브랜치를 시험 서버에 배포"
+has "e2e-rules.md 있음"                "$G/skills/start/e2e-rules.md" "## 2. 실행"
 
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

@@ -1,6 +1,6 @@
 # E2E 규칙 — 기능 · 옵션 명세 · 실행 갈래 · 판정
 
-`/go:plan` 「E2E 시나리오」 · `/go:start` 2-c · `/go:ship-e2e` 가 함께 쓰는 정본이다. 이 파일을 고치면 `plugins/go/MAINTENANCE.md` 를 따른다.
+`/go:plan` 「E2E 시나리오」(출하 범위 분기 포함) · `/go:start` 2-c 「시험 서버 검증」이 함께 쓰는 정본이다. 이 파일을 고치면 `plugins/go/MAINTENANCE.md` 를 따른다.
 
 ## 1. 기능 · 옵션 명세 — 시나리오는 여기서 뽑는다
 
