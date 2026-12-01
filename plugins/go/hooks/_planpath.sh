@@ -251,7 +251,8 @@ plan_candidates() {
   _pc_d="$1"
   for _pc_f in "$_pc_d"/plans/*/plan.md; do [ -f "$_pc_f" ] && printf '%s\n' "$_pc_f"; done
   # 2026-10-10: 내장 plan mode 의 평면 파일(plansDirectory=.claude/plans → plans/<이름>.md)
-  for _pc_f in "$_pc_d"/plans/*.md; do [ -f "$_pc_f" ] && printf '%s\n' "$_pc_f"; done
+  # PLAN_SKIP_FLAT: plan 모드의 Stop 에서 게이트가 켠다(승인 전 초안이라 막지 않는다)
+  [ -n "${PLAN_SKIP_FLAT:-}" ] || for _pc_f in "$_pc_d"/plans/*.md; do [ -f "$_pc_f" ] && printf '%s\n' "$_pc_f"; done
   [ -f "$_pc_d/plan-active.md" ] && printf '%s\n' "$_pc_d/plan-active.md"
   return 0
 }

@@ -26,6 +26,11 @@
 # stdin : Stop 훅 JSON(session_id·transcript_path·stop_hook_active)
 # stdout: {"decision":"block","reason":…} 또는 {"systemMessage":…} 또는 없음(통과)
 # 항상 exit 0 — 훅 자체 오류로 정상 종료를 막지 않는다(관측이 서비스를 죽이면 안 된다).
+#
+# stop_hook_active 로 일찍 나가지 않는다. 공식 Stop 입력 규약은 그 값이나 transcript 를 보고 풀리지 않는
+# 조건으로 계속 막지 말라고 한다(hooks.md#stop-input). hooks-guide 는 true 면 일찍 나가라고 하지만, 그러면 첫 차단 뒤
+# 모든 Stop 이 통과해 게이트가 1회짜리가 된다. 풀리지 않는 루프는 아래 진전 없음 탐지(STALL)가 계획 상태를 보고 끊고,
+# 세션 상한(MAX)과 공식 연속 상한(CLAUDE_CODE_STOP_HOOK_BLOCK_CAP)이 그 뒤를 받친다. 이 값은 진단에 표시하는 데까지만 쓴다.
 
 #
 # ⛔ **브랜치 게이팅을 여기에 복사하지 마라** (2026-08-24).
@@ -57,8 +62,10 @@ transcript=$(printf '%s' "$input" | jq -r '.transcript_path // ""' 2>/dev/null) 
 #   Stop 입력의 permission_mode 가 "plan" 이면 아직 승인되지 않은 계획이다(실측: plan 모드에서
 #   "plan", bypass 에서 "bypassPermissions" 가 온다). 승인하면 모드가 바뀌고 그때부터 본다.
 #   필드가 없으면(옛 하네스) 종전대로 판정한다 — 모르는 것을 근거로 열지 않는다.
+# 좁힘(1.17.0): plan 모드에서는 내장 plan mode 의 평면 초안(plans/*.md)만 후보에서 뺀다. 이 세션이 채택한
+#   go 계획(plans/<slug>/plan.md · plan-active.md · CLAUDE_PLAN_FILE)은 구현 중에 plan 모드로 바꿔도 그대로 막는다.
 mode=$(printf '%s' "$input" | jq -r '.permission_mode // ""' 2>/dev/null)
-[ "$mode" = "plan" ] && exit 0
+[ "$mode" = "plan" ] && PLAN_SKIP_FLAT=1
 
 # 계획 파일 경로. CLAUDE_PROJECT_DIR 이 없으면 **cwd** 에서 찾는다.
 # ⚠ 스크립트 위치에서 역산하지 마라 — 플러그인으로 배포되면 그것은 코드 디렉토리다.

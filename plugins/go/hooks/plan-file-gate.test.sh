@@ -85,22 +85,38 @@ run "별표·들여쓰기도 센다" "$D/p3.md" "$TR" s-b3 BLOCK
 echo "=== plan mode — 승인 전 계획은 막지 않는다 (2026-10-11)"
 # 내장 plan mode 는 승인 전에 계획 파일을 쓴다. 같은 파일·같은 transcript 에서 모드만 바꿔
 # 세 방향을 잰다 — plan 이면 통과, 승인 뒤의 모드(default·bypassPermissions)면 그대로 차단.
-runm() { # $1=label $2=plan $3=transcript $4=session $5=permission_mode $6=expect
-  out=$(printf '{"session_id":"%s","transcript_path":"%s","stop_hook_active":false,"permission_mode":"%s"}' "$4" "$3" "$5" \
-        | CLAUDE_PLAN_FILE="$2" bash "$H")
-  got=$(printf '%s' "$out" | jq -r 'if .decision then .decision elif .systemMessage then "WARN" else "PASS" end' 2>/dev/null)
-  [ -z "$got" ] && got=PASS
-  [ "$got" = "block" ] && got=BLOCK
-  if [ "$got" = "$6" ]; then
-    echo "  ok   $1  → $got"; pass=$((pass+1))
-  else
-    echo "  FAIL $1  → got=$got want=$6"; fail=$((fail+1))
-  fi
+# 1.17.0 좁힘: 평면 초안(plans/*.md)만 plan 모드에서 뺀다. 이 세션이 채택한 plans/<slug>/plan.md 는 plan 모드여도 막는다.
+# 픽스처는 CLAUDE_PLAN_FILE 없이 CLAUDE_PROJECT_DIR 로 후보 탐색을 그대로 탄다.
+PMD="$D/pmd"; mkdir -p "$PMD/.claude/plans/20261201-go"
+printf -- '- [ ] 승인 대기 1\n- [ ] 승인 대기 2\n' > "$PMD/.claude/plans/builtin-draft.md"; touch_at "$PMD/.claude/plans/builtin-draft.md" "$T_NEW"
+ts_pm=$(date -j -u -f %s "$T_OLD" +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d "@$T_OLD" +%Y-%m-%dT%H:%M:%S)
+mk_tr_write() { # $1=transcript $2=Write 한 파일
+  { printf '%s\n' "{\"type\":\"user\",\"timestamp\":\"${ts_pm}.000Z\",\"message\":{\"content\":\"계획 세워줘\"}}"
+    printf '%s\n' "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Write\",\"input\":{\"file_path\":\"$2\",\"content\":\"x\"}}]}}"
+  } > "$1"
 }
-printf -- '- [ ] 승인 대기 1\n- [ ] 승인 대기 2\n' > "$D/pm.md"; touch_at "$D/pm.md" "$T_NEW"
-runm "plan 모드 → 통과(승인 전)"                "$D/pm.md" "$TR" s-pm1 plan PASS
-runm "default 모드 → 차단(승인 뒤 · 대조군)"     "$D/pm.md" "$TR" s-pm2 default BLOCK
-runm "bypass 모드 → 차단(승인 뒤 · 대조군)"      "$D/pm.md" "$TR" s-pm3 bypassPermissions BLOCK
+mk_tr_write "$D/tr-pm-flat.jsonl" "$PMD/.claude/plans/builtin-draft.md"
+runp() { # $1=label $2=transcript $3=session $4=permission_mode $5=expect
+  out=$(printf '{"session_id":"%s","transcript_path":"%s","stop_hook_active":false,"permission_mode":"%s"}' "$3" "$2" "$4" \
+        | CLAUDE_PROJECT_DIR="$PMD" bash "$H")
+  got=$(printf '%s' "$out" | jq -r 'if .decision then .decision elif .systemMessage then "WARN" else "PASS" end' 2>/dev/null)
+  [ -z "$got" ] && got=PASS; [ "$got" = "block" ] && got=BLOCK
+  if [ "$got" = "$5" ]; then echo "  ok   $1  → $got"; pass=$((pass+1)); else echo "  FAIL $1  → got=$got want=$5"; fail=$((fail+1)); fi
+}
+runp "plan 모드 + 이 세션이 쓴 내장 평면 초안 → 통과(2026-10-11 회귀)" "$D/tr-pm-flat.jsonl" s-pm1 plan PASS
+runp "default 모드 → 차단(승인 뒤 · 대조군)"                           "$D/tr-pm-flat.jsonl" s-pm2 default BLOCK
+runp "bypass 모드 → 차단(승인 뒤 · 대조군)"                            "$D/tr-pm-flat.jsonl" s-pm3 bypassPermissions BLOCK
+printf -- '- [x] 1단계\n- [ ] 2단계\n' > "$PMD/.claude/plans/20261201-go/plan.md"; touch_at "$PMD/.claude/plans/20261201-go/plan.md" "$T_NEW"
+tr_plain "$D/tr-pm-none.jsonl" "$T_OLD"
+runp "(a) plan 모드 + 채택한 계획 없음 → 통과(남의 계획 알림만)"       "$D/tr-pm-none.jsonl" s-pm4 plan WARN
+mk_tr_write "$D/tr-pm-adopted.jsonl" "$PMD/.claude/plans/20261201-go/plan.md"
+runp "(b) plan 모드 + 채택한 계획 미완료 → 차단"                       "$D/tr-pm-adopted.jsonl" s-pm5 plan BLOCK
+rm -f "${TMPDIR:-/tmp}"/claude-plan-foreign-s-pm* 2>/dev/null
+
+echo "=== stop_hook_active 는 일찍 나가는 근거가 아니다(1.17.0)"
+o=$(printf '{"session_id":"s-sha","transcript_path":"%s","stop_hook_active":true}' "$TR" | CLAUDE_PLAN_FILE="$D/p1.md" bash "$H")
+case "$o" in *'"block"'*) echo "  ok   stop_hook_active=true 여도 미완료면 차단"; pass=$((pass+1)) ;;
+                       *) echo "  FAIL stop_hook_active=true 에서 통과했다 → $o"; fail=$((fail+1)) ;; esac
 
 echo "=== 조용해야 하는 경우(오탐 방지)"
 printf -- '- [x] 1단계\n- [X] 2단계\n' > "$D/p4.md"; touch_at "$D/p4.md" "$T_NEW"
