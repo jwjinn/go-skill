@@ -13,6 +13,8 @@ Claude Code 로 개발할 때 「계획 → 구현 → 리뷰 → 반영」을 �
 `/go:start` 에 `disable-model-invocation` 을 걸어 둔 것이 「승인은 사람만 한다」의 구조다. 말로 「시작해」라고 해도 `/go:plan` 은
 구현하지 않고 「`/go:start` 를 쳐 주세요」라고 답한다. 리뷰는 OpenAI 의 공식 codex 플러그인([openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc))이 맡는다.
 
+이 플러그인을 고치면 [`plugins/go/MAINTENANCE.md`](plugins/go/MAINTENANCE.md) 를 따른다.
+
 ## 되는 것 — 확인 기록 (2026-10-13 · 1.2.0)
 
 한 실제 저장소에서 계획 하나를 처음부터 끝까지 돌리며 확인했다. 「확인」 칸은 무엇을 돌려서 봤는지다.
@@ -200,6 +202,7 @@ flowchart LR
         B1["/go:plan · /go:start · /go:review"]
         B2["Stop 훅 plan-gate"]
         B3["codex-account.py<br/>로그인된 codex 계정 표시 · 도메인 대조"]
+        B4["rulefile-check.sh<br/>규칙 파일 경로 · 명령 점검(차단 없음)"]
     end
 
     subgraph CC["Claude Code 내장"]
@@ -229,13 +232,14 @@ flowchart LR
     D1 --> D2
     P3 --> B1
     P2 --> B3
+    P2 --> B4
     B3 --> C1
     P1 --> B2
 ```
 
 | 자리 | 무엇을 두나 | 왜 거기인가 |
 |---|---|---|
-| `AGENTS.md` / `CLAUDE.md` | 빌드 명령 · 불변식 · 반복 함정 · `codex 허용 계정: @<도메인>` 줄 | 매 세션 전부 로드된다. 공식 문서는 파일당 200줄 미만을 권한다 |
+| `AGENTS.md` / `CLAUDE.md` | 빌드 명령 · 불변식 · 반복 함정 · `codex 허용 계정: @<도메인>` 줄 | 매 세션 전부 로드된다. 공식 문서는 파일당 200줄 미만을 권한다. 둘 다 두면 정본은 하나이고 다른 파일은 그것을 가리키는 포인터만 둔다 |
 | 목업 규약(저장소 docs) | 디자인 시스템 Artifact 주소 · 목업에 들어갈 것 | `/go:plan` 이 CLAUDE.md · `.claude/rules/` 에서 「목업」으로 찾아 연다 |
 | `.claude/rules/*.md` | 특정 경로에서만 필요한 규칙(`paths:` frontmatter) | 그 경로의 파일을 열 때만 로드된다 |
 | `.claude/review-rules.md` | 이 저장소에서 반복된 결함과 심각도 기준 | 리뷰 전에 읽는다 |
@@ -396,6 +400,7 @@ claude plugin list               # go@skills-dir 가 보이면 된다
 | 2026-10-13 | `codex-account.py` | 대조군 4개(허용 · 대소문자 · 다른 도메인 · 로그인 없음) 통과 |
 | 2026-10-14 | `plan-gate` 대기 상자 | 남은 것이 모두 대기면 알림만, 대기와 할 일이 섞이면 차단. 대기 판정을 끈 사본에서 대기 시험이 붉어진다(83/1). 84/84 |
 | 2026-11-25 | 주석 스캔 정규식(1.9.0) | 잡아야 할 8줄(줄 머리 `//` · `#` · 블록 · JSX · HTML · 줄 끝 둘) 8/8, 잡으면 안 되는 7줄(셔뱅 · CSS `#id` · `--flag` · URL · 곱셈 · import · diff 머리) 0/7. 실제 diff 하나에서 더한 720줄 중 주석 97줄 · 날짜가 든 것 20줄 |
+| 2026-12-01 | plan-gate plan mode 좁힘 · rulefile-check(1.17.0) | plan-gate 87/87. 옛 「plan 이면 통과」 사본에서 새 시험 2건이, 좁힘을 뺀 사본에서 승인 전 초안 회귀 1건이 붉어진다. rulefile-check 17/17(판정을 끈 사본에서 없는 경로 시험이 붉어진다). 실제 저장소 하나의 규칙 파일 8개에서 검사 346개 · 어긋남 8개였고, 대부분 지운 파일을 일부러 적은 줄 · 브랜치 이름 · 명령 조각이었다 |
 
 ---
 
@@ -476,6 +481,18 @@ Aside CLI 로 실제 브라우저를 눌러 `result.tsv` 와 캡처를 남긴다
 배경 작업을 띄우고 기다릴 때, 문제로 순서가 바뀔 때 닫히지 않은 항목마다 「시작에 필요한 것」을 적고, 갖춰진 것은 지금 띄운다
 (앞 단계 결과의 일부만 필요하면 지금 시작하고 바뀐 부분만 다시). 띄우기 전에 파일 집합 · 같은 계정 속도 제한 · 전체에 걸리는 값 ·
 독점 측정 · 맥 자원 겹침을 세고, 결과를 plan.md 「실행 중 자동 결정」에 한 줄로.
+
+2026-12-01: `/go:start` 2절 화면 캡처 도구를 용도로 나눈다(1.16.0 · #32). 구현 중 로컬 mock 확인은 Playwright 헤드리스로,
+QA 의 E2E 판정은 Aside CLI 로 한다.
+
+2026-12-01: plan-gate 를 공식 Stop 훅 규약에 맞추고, 규칙 파일 점검과 플러그인 유지 규칙을 더했다(1.17.0).
+plan mode 에서는 내장 plan mode 의 승인 전 초안(`plans/*.md`)만 빼고, 이 세션이 채택한 go 계획은 plan mode 로 바꿔도 막는다.
+`stop_hook_active` 로 일찍 나가지 않는 이유와 세 상한(공식 연속 상한 · 세션 상한 · 진전 없음)의 관계를 적었다. 차단 출력은
+`decision: block` 그대로 둔다(`additionalContext` 형식은 턴이 이어지는지 셸 시험으로 확인하지 못했다).
+`/go:plan` · `/go:start` 와 워커는 `AGENTS.md` · `CLAUDE.md` 를 먼저 읽고, 문서와 코드가 다르면 코드를 따르고 보고한다.
+`hooks/rulefile-check.sh` 가 규칙 파일과 스킬의 경로 · 명령이 실제로 있는지 본다(차단하지 않는다 · 두 명령이 시작할 때 부른다 ·
+SessionStart 훅에는 달지 않았다). `/go:review` 는 동작 실패를 주장하는 must_fix 를 테스트로 재현한 뒤에만 반영한다.
+유지 규칙의 정본은 `plugins/go/MAINTENANCE.md` 이고 스킬 · README · 훅에는 포인터 한 줄만 둔다.
 
 `plugins/` 아래의 예전 플러그인 넷은 지우지 않고 그대로 둔다. 마지막 활성 상태는 태그
 [`archive/go-chain-2026-10-10`](https://github.com/jwjinn/go-skill/tree/archive/go-chain-2026-10-10) 에 있다. `go` 를 쓰면서

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Stop 훅 — 계획 파일(.claude/plan-active.md)에 미완료 체크박스가 남은 채로 턴을 끝내려 하면 거부한다.
+# 이 파일을 고치면 plugins/go/MAINTENANCE.md 를 따른다.
 #
 # 왜 두 번째 축이 필요한가(2026-08-22):
 #   todo-completion-gate.sh 는 transcript 의 **TodoWrite 호출**을 본다. 그런데 그 도구가
