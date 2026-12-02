@@ -61,6 +61,8 @@ def check_names(sid, field, items, rules, has_global):
     prefix = rules.get("prefix") if isinstance(rules, dict) else None
     patterns = rules.get("patterns", {}) if isinstance(rules, dict) else {}
     patterns = patterns if isinstance(patterns, dict) else {}
+    prefixes = rules.get("prefixes", {}) if isinstance(rules, dict) else {}
+    prefixes = prefixes if isinstance(prefixes, dict) else {}
     for i, it in enumerate(items):
         if isinstance(it, str):
             kind, name = None, it
@@ -72,8 +74,9 @@ def check_names(sid, field, items, rules, has_global):
         if not text(name):
             err(sid, 5, f"{field}[{i}]: 이름이 비었다")
             continue
-        if isinstance(prefix, str) and prefix and not name.startswith(prefix) and not has_global:
-            err(sid, 5, f"{field} 「{name}」 이 시험 접두 「{prefix}」 밖인데 global 이 없다")
+        p = prefixes.get(kind, prefix) if kind is not None else prefix
+        if isinstance(p, str) and p and not name.startswith(p) and not has_global:
+            err(sid, 5, f"{field} 「{name}」 이 시험 접두 「{p}」 밖인데 global 이 없다")
         if kind is not None:
             pat = patterns.get(kind)
             if not isinstance(pat, str):
@@ -276,10 +279,12 @@ def check_head(doc):
         err(HEAD, 1, "builds 는 before · after 두 문자열이다")
     nr = doc.get("name_rules")
     if "name_rules" in doc:
-        if not isinstance(nr, dict) or not text(nr.get("prefix")) or set(nr) - {"prefix", "patterns"}:
-            err(HEAD, 5, "name_rules 는 prefix(빈 값 아님) · patterns 다")
+        if not isinstance(nr, dict) or not text(nr.get("prefix")) or set(nr) - {"prefix", "prefixes", "patterns"}:
+            err(HEAD, 5, "name_rules 는 prefix(빈 값 아님) · prefixes · patterns 다")
         elif not isinstance(nr.get("patterns", {}), dict):
             err(HEAD, 5, "name_rules.patterns 는 종류 → 정규식이다")
+        elif not isinstance(nr.get("prefixes", {}), dict) or not all(text(v) for v in nr.get("prefixes", {}).values()):
+            err(HEAD, 5, "name_rules.prefixes 는 종류 → 접두(빈 값 아님)다")
         else:
             for k, p in nr.get("patterns", {}).items():
                 try:

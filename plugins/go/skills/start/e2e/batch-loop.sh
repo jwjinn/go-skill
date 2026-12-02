@@ -2,7 +2,7 @@
 # 바깥 루프. 정본: ../e2e-format.md. 결과 폴더의 results.jsonl 에 끝난 줄(지금 판의 build · 사유가 있는 PASS · FAIL · N/A)이 없는 id 를
 # N 개씩 실행기에 주고, 돌아온 뒤 그 배치에서 끝난 id 를 센다. 끝난 것이 없는 배치가 두 번 이어지면 남은 id 를 NOT_RUN 으로 적는다.
 #
-#   batch-loop.sh <scenarios.json> <실행기 명령> <결과 폴더> [--batch N] [--brief <지시서>]
+#   batch-loop.sh <scenarios.json> <실행기 명령> <결과 폴더> [--batch N] [--brief <지시서>] [--only <id 목록 파일>] [--runner aside|llm]
 #   실행기 호출: <실행기 명령> <지시서> <id 목록 파일> <결과 폴더>
 #
 # 지금 판은 build_probe 출력에 builds.after(먼저) · builds.before 중 어느 것이 들어 있나로 정한다.
@@ -10,14 +10,16 @@
 # pause 는 기다리지 않고 멈춘다. 지우고 같은 명령을 다시 돌리면 남은 id 부터 잇는다.
 set -u
 PY=${PYTHON:-python3}
-usage() { echo "사용: batch-loop.sh <scenarios.json> <실행기 명령> <결과 폴더> [--batch N] [--brief <지시서>]" >&2; exit 1; }
+usage() { echo "사용: batch-loop.sh <scenarios.json> <실행기 명령> <결과 폴더> [--batch N] [--brief <지시서>] [--only <id 목록 파일>] [--runner aside|llm]" >&2; exit 1; }
 [ $# -ge 3 ] || usage
 SC=$1; RUNNER=$2; OUT=$3; shift 3
-N=25; BRIEF=/dev/null
+N=25; BRIEF=/dev/null; ONLY=; KIND=
 while [ $# -gt 0 ]; do
   case "$1" in
     --batch) N=${2:-}; shift 2 ;;
     --brief) BRIEF=${2:-}; shift 2 ;;
+    --only) ONLY=${2:-}; [ -f "$ONLY" ] || usage; shift 2 ;;
+    --runner) KIND=${2:-}; case "$KIND" in aside|llm) ;; *) usage ;; esac; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -27,9 +29,15 @@ mkdir -p "$OUT" || exit 1
 RES="$OUT/results.jsonl"; touch "$RES"
 
 pending() {
-  "$PY" - "$SC" "$RES" "$BUILD" <<'PY'
+  "$PY" - "$SC" "$RES" "$BUILD" "$ONLY" "$KIND" <<'PY'
 import json, sys
-ids = [r["id"] for r in json.load(open(sys.argv[1], encoding="utf-8"))["scenarios"]]
+doc = json.load(open(sys.argv[1], encoding="utf-8"))
+rows = {r["id"]: r for r in doc["scenarios"]}
+ids = [i for i in rows if not sys.argv[5] or rows[i].get("runner") == sys.argv[5]]
+if sys.argv[4]:
+    only = set(open(sys.argv[4], encoding="utf-8").read().split())
+    ids = [i for i in ids if i in only]
+side = "after" if sys.argv[3] == doc["builds"]["after"] else "before"
 last = {}
 for line in open(sys.argv[2], encoding="utf-8"):
     try:
@@ -38,10 +46,16 @@ for line in open(sys.argv[2], encoding="utf-8"):
         continue
     if isinstance(o, dict) and isinstance(o.get("id"), str):
         last[o["id"]] = o
+def evidenced(o):
+    if o.get("verdict") != "PASS":
+        return True
+    row = rows[o["id"]]
+    block = row.get("expect_" + side, row.get("expect")) or {}
+    return all(o.get(k) for k in ("visible", "requests") if block.get(k))
 def done(o):
     r = o.get("reason")
     return (o.get("verdict") in ("PASS", "FAIL", "N/A") and o.get("build") == sys.argv[3]
-            and isinstance(r, str) and r.strip() != "")
+            and isinstance(r, str) and r.strip() != "" and evidenced(o))
 for i in ids:
     if not (i in last and done(last[i])):
         print(i)

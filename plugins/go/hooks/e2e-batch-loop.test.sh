@@ -24,7 +24,7 @@ cat > "$D/half.sh" <<'SH'
 n=$(wc -l < "$2" | tr -d ' ')
 echo "$n $1" >> "$3/calls"
 head -n $(( (n + 1) / 2 )) "$2" | while IFS= read -r i; do
-  printf '{"id":"%s","verdict":"PASS","reason":"가짜 실행기","build":"web:fs-abc1234"}\n' "$i" >> "$3/results.jsonl"
+  printf '{"id":"%s","verdict":"PASS","reason":"가짜 실행기","build":"web:fs-abc1234","visible":{"rule-count":1},"requests":[{"method":"GET","path":"/api/v1/alerts/rules","status":200}]}\n' "$i" >> "$3/results.jsonl"
 done
 [ -n "${AFTER:-}" ] && eval "$AFTER"
 exit 0
@@ -92,6 +92,36 @@ echo "web:unknown" > "$D/build.txt"
 o=$(bash "$L" "$D/f.json" "bash $D/half.sh" "$D/g" 2>&1); rc=$?
 [ "$rc" -eq 1 ] && [ ! -e "$D/g/calls" ] && ok "build_probe 에 before · after 가 없으면 rc 1 · 실행기 0 번" || no "rc=$rc $o"
 echo "web:fs-abc1234" > "$D/build.txt"
+
+echo "=== (h) 기대 블록의 visible · requests 근거가 없는 PASS 는 끝난 줄이 아니다"
+cat > "$D/bare.sh" <<'SH'
+echo x >> "$3/calls"
+while IFS= read -r i; do
+  printf '{"id":"%s","verdict":"PASS","reason":"근거 없음","build":"web:fs-abc1234","visible":{"rule-count":1}}\n' "$i" >> "$3/results.jsonl"
+done < "$2"
+SH
+mksc "$D/h.json" 2
+o=$(bash "$L" "$D/h.json" "bash $D/bare.sh" "$D/h"); rc=$?
+[ "$rc" -eq 2 ] && ok "requests 없는 PASS 만 적는 실행기 → rc 2" || no "rc=$rc $o"
+
+echo "=== (i) --only 는 그 id 만 돈다(고친 줄만 다시 돌기)"
+mksc "$D/i.json" 5; printf 'S-02\nS-04\n' > "$D/i.only"
+o=$(bash "$L" "$D/i.json" "bash $D/half.sh" "$D/i" --only "$D/i.only"); rc=$?
+[ "$rc" -eq 0 ] && [ "$(count "$D/i/results.jsonl" PASS)" -eq 2 ] && ! grep -q '"S-01"' "$D/i/results.jsonl" \
+  && ok "rc 0 · S-02 · S-04 만" || no "rc=$rc $(cat "$D/i/results.jsonl" 2>/dev/null)"
+
+echo "=== (j) --runner 는 그 실행기 종류의 줄만 넘긴다(llm 줄이 aside 루프에서 NOT_RUN 이 되지 않는다)"
+mksc "$D/j.json" 4
+"$PYTHON" - "$D/j.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+for r in d["scenarios"][2:]:
+    r["runner"] = "llm"; r["why"] = "시험"
+json.dump(d, open(sys.argv[1], "w", encoding="utf-8"), ensure_ascii=False)
+PY
+o=$(bash "$L" "$D/j.json" "bash $D/half.sh" "$D/j" --runner aside); rc=$?
+[ "$rc" -eq 0 ] && [ "$(count "$D/j/results.jsonl" PASS)" -eq 2 ] && ! grep -q 'S-03\|S-04\|NOT_RUN' "$D/j/results.jsonl" \
+  && ok "rc 0 · aside 줄 S-01 · S-02 만" || no "rc=$rc $(cat "$D/j/results.jsonl" 2>/dev/null)"
 
 echo "=== (d) build_probe 출력이 중간에 바뀌면 멈춘다"
 mksc "$D/d.json" 6

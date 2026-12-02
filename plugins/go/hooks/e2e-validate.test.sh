@@ -59,6 +59,28 @@ PY
     || no "규칙 $r 을 끈 판이 대조군을 여전히 잡는다($missed/$total 놓침)"
 done
 
+echo "=== 종류별 접두(name_rules.prefixes) — 접두와 제품 이름 규칙이 함께 서는 경우"
+mkp() {
+  "$PY" - "$F/bad-5-name-pattern-digits.json" "$1" "$2" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+d["name_rules"]["prefixes"] = {"role": "fabrix-eefull"}
+for r in d["scenarios"]:
+    for t in r["write_targets"]:
+        if isinstance(t, dict) and t["kind"] == "role":
+            t["name"] = sys.argv[3]
+            r["global"] = None
+json.dump(d, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)
+PY
+}
+mkp "$D/p-ok.json" fabrix-eefullb
+o=$("$PY" "$E/validate.py" "$D/p-ok.json"); rc=$?
+[ "$rc" -eq 0 ] && ok "role 접두 fabrix-eefull · 이름 fabrix-eefullb · global 없음 → 초록" || no "종류별 접두가 안 먹는다: $o"
+mkp "$D/p-digit.json" fabrix-eefull2
+red "$E/validate.py" "$D/p-digit.json" 5 && ok "fabrix-eefull2(숫자) → 규칙 5" || no "숫자 이름을 놓쳤다"
+mkp "$D/p-out.json" fabrix-other
+red "$E/validate.py" "$D/p-out.json" 5 && ok "fabrix-other(종류별 접두 밖 · global 없음) → 규칙 5" || no "접두 밖 이름을 놓쳤다"
+
 echo "=== 렌더 — 고정 출력"
 "$PY" "$E/render.py" spec "$F/render.json" > "$D/spec.md"
 diff -u "$F/render.spec.expected.md" "$D/spec.md" > "$D/spec.diff" && ok "spec 렌더가 고정 출력과 같다" || no "spec 렌더 어긋남: $(head -20 "$D/spec.diff")"
