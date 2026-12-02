@@ -1,0 +1,95 @@
+{
+  "format": 1,
+  "plan": "20261202-example",
+  "environment": "QA 관제판 https://qa.example:32154",
+  "build_probe": "kubectl -n app get deploy -o jsonpath='{range .items[*]}{.metadata.name}={.spec.template.spec.containers[0].image}{\"\\n\"}{end}'",
+  "builds": {
+    "before": "web:v1.21.0",
+    "after": "web:fs-abc1234"
+  },
+  "name_rules": {
+    "prefix": "e2e-full-",
+    "patterns": {
+      "role": "^fabrix-[a-z]{1,20}$"
+    }
+  },
+  "accounts": {
+    "admin": [
+      "genos.admin"
+    ],
+    "operator": [
+      "genos.multi"
+    ],
+    "viewer": [
+      "rest.staff"
+    ]
+  },
+  "observe_commands": {
+    "pg": "kubectl -n app exec deploy/pg -- psql -At -c"
+  },
+  "scenarios": [
+    {
+      "id": "C-2-01",
+      "feature": "C-2 알림 룰 목록",
+      "role": "operator",
+      "path": "/alerts?tab=rules",
+      "runner": "aside",
+      "steps": [
+        {
+          "do": "open",
+          "path": "/alerts?tab=rules"
+        },
+        {
+          "do": "fill",
+          "target": {
+            "label": "이름 검색"
+          },
+          "value": "cpu"
+        },
+        {
+          "do": "expect"
+        }
+      ],
+      "expect_before": {
+        "visible": [
+          {
+            "testid": "rule-count",
+            "text": "알림 룰 6"
+          }
+        ]
+      },
+      "expect_after": {
+        "visible": [
+          {
+            "testid": "rule-count",
+            "text": "알림 룰 2"
+          },
+          {
+            "role": "row",
+            "count": 2
+          }
+        ],
+        "requests": [
+          {
+            "method": "GET",
+            "path": "/api/v1/alerts/rules",
+            "fields": [
+              "rules"
+            ]
+          }
+        ],
+        "observe": [
+          {
+            "kind": "sql",
+            "via": "pg",
+            "query": "select count(*) from alert_rule where name like '%cpu%'",
+            "expect": "2"
+          }
+        ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
+    }
+  ]
+}
