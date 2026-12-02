@@ -43,7 +43,7 @@ PY
 }
 
 H_COMPANY=$(mkhome company  company-user@example.com)
-H_PERSON=$(mkhome  person   jwjinn@gmail.com)
+H_PERSON=$(mkhome  person   user@example.net)
 H_LOOKALIKE=$(mkhome lookalike someone@evil-example.com)
 H_UPPER=$(mkhome upper   Company-User@Example.com)
 H_APIKEY=$(mkhome apikey  - apikey)
@@ -67,7 +67,7 @@ want() {
 
 echo "=== ⭐ ① 허용 계정만 연다 (fail-closed)"
 want "회사 계정은 통과한다"                  0 "example.com"        "$H_COMPANY"
-want "⛔ 개인 계정은 거부한다(이 스위트의 존재 이유)" 1 "jwjinn@gmail.com" "$H_PERSON"
+want "⛔ 개인 계정은 거부한다(이 스위트의 존재 이유)" 1 "user@example.net" "$H_PERSON"
 want "⚠ 유사 도메인은 거부한다(endswith 함정)" 1 "evil-example.com"  "$H_LOOKALIKE"
 want "대문자 표기도 같은 계정으로 본다"        0 "example.com"        "$H_UPPER"
 
