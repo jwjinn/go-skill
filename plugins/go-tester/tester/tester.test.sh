@@ -206,7 +206,7 @@ rc=$(run_with_mocks "$R" --mode write)
 [ "$rc" = "67" ] && ok "B3c write 모드도 대조군을 요구한다" || no "B3c write 모드 우회가 뚫린다" "실제 rc=$rc"
 
 R="$T/r-b1u"; new_repo "$R"
-make_mock 'Failed to authenticate. API Error: 403 litellm.APIError: OpenAIException - {"error":"요청이 보안 정책(jailbreak/prompt-injection)에 의해 차단되었습니다.","by":"fabrix-guard"}'
+make_mock 'Failed to authenticate. API Error: 403 litellm.APIError: OpenAIException - {"error":"요청이 보안 정책(jailbreak/prompt-injection)에 의해 차단되었습니다.","by":"example-guard"}'
 rc=$(run_with_mocks "$R")
 [ "$rc" = "70" ] && ok "B1u ⭐ 업스트림 거부(403 가드) → rc 70 (65 가 아니다)" || no "B1u 업스트림 거부 → rc 70" "실제 rc=$rc"
 r1u=$(reason_of)
@@ -342,14 +342,14 @@ fi
 echo
 echo "── F. 키가 코드에 없는가 ───────────────────────────────────────────"
 # ⚠ 접두사 패턴(`fbx_…`)으로 세지 마라 — 키를 **다루는** 코드가 그 접두사를 정상적으로 쓴다.
-#   실측: fabrix 레포에 33건이 있었고 전부 키 파싱 로직과 테스트 픽스처였다(실제 키는 0건).
+#   실측: 대상 저장소에 33건이 있었고 전부 키 파싱 로직과 테스트 픽스처였다(실제 키는 0건).
 #   접두사를 세면 그 레포에서 이 검사는 영영 붉고, 붉은 검사는 곧 꺼진다.
 #   ⇒ **실제 키 값**이 어딘가에 적혔는지만 본다. 값은 키 파일에서 읽어 비교하고 출력하지 않는다.
 ENVF="$HOME/.config/go-skill/tester.env"
 if [ -f "$ENVF" ]; then
   realkey=$(grep -m1 '^GO_TESTER_API_KEY=' "$ENVF" 2>/dev/null | cut -d= -f2- | tr -d '"'"'"' \r\n')
   if [ -n "$realkey" ]; then
-    roots="/Users/woojin/개발/go-skill"
+    roots="$HOME/개발/go-skill"
     [ -n "${CLAUDE_PROJECT_DIR:-}" ] && roots="$roots $CLAUDE_PROJECT_DIR"
     leak=0
     for r in $roots; do

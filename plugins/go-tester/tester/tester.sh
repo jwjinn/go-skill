@@ -479,7 +479,7 @@ try:
     d=json.load(open(sys.argv[1])); print(d.get("_error","") + ((": " + d.get("_detail","")) if d.get("_detail") else ""))
 except Exception: print("산출을 읽지 못했다")' "$OUT" 2>/dev/null)"
   case "$RAW" in
-    *"fabrix-guard"*|*"보안 정책"*|*"Failed to authenticate"*|*"AuthenticationError"*|\
+    *"example-guard"*|*"보안 정책"*|*"Failed to authenticate"*|*"AuthenticationError"*|\
     *"API Error: 403"*|*"API Error: 401"*|*"API Error: 429"*|*"status 403"*|*"status 401"*|\
     *"status 429"*|*"rate_limit"*|*"PermissionDenied"*|*"insufficient_quota"*)
       fail_json 70 "upstream_rejected: $(printf '%s' "$RAW" | cut -c1-220) (heartbeat 는 통과했지만 본 작업이 거부됐다 — 엔드포인트·정책 문제이지 지시서 문제가 아니다)" ;;
