@@ -1,0 +1,125 @@
+# E2E 시나리오 형식 — 명세 · 실행 · 판정이 함께 읽는 한 파일
+
+`/go:plan` 「E2E 시나리오」 · `/go:start` 2-c · `e2e-rules.md` · `/go:review` 의 E2E 증적 확인이 이 형식 하나를 쓴다. 이 파일을 고치면
+`plugins/go/MAINTENANCE.md` 를 따른다.
+
+## 파일 둘
+
+- `scenarios.json` — 정본. 명세 작성 · 실행기 · 판정이 이것만 읽는다. 사람이 읽는 표(`docs/E2E-<slug>.md` 의 명세 · 시나리오 표)는
+  `e2e/render.py` 가 이 파일에서 만든다. 표를 손으로 고치지 않는다. 명세 오류를 고칠 때도 이 파일을 고치고 다시 렌더한다.
+- `results.jsonl` — 실행 결과. 한 줄이 시나리오 하나이고 `id` 가 `scenarios.json` 과 같다. 같은 `id` 가 여러 번 나오면 마지막 줄이 정본이다.
+
+실행 전에 `python3 <이 스킬 폴더>/e2e/validate.py scenarios.json` 이 rc 0 이어야 한다(2-c 1). 검사기가 막는 것은 아래 「검사기가 막는 것」.
+
+## `scenarios.json`
+
+```json
+{
+  "format": 1,
+  "plan": "20261202-example",
+  "environment": "QA 관제판 https://qa.example:32154",
+  "build_probe": "kubectl -n app get deploy -o jsonpath='{range .items[*]}{.metadata.name}={.spec.template.spec.containers[0].image}{\"\\n\"}{end}'",
+  "builds": { "before": "web:v1.21.0", "after": "web:fs-abc1234" },
+  "name_rules": { "prefix": "e2e-full-", "patterns": { "role": "^fabrix-[a-z]{1,20}$" } },
+  "accounts": { "admin": ["genos.admin"], "operator": ["genos.multi"], "viewer": ["rest.staff"] },
+  "observe_commands": { "pg": "kubectl -n app exec deploy/pg -- psql -At -c" },
+  "scenarios": [
+    {
+      "id": "C-2-01",
+      "feature": "C-2 알림 룰 목록",
+      "role": "operator",
+      "path": "/alerts?tab=rules",
+      "runner": "aside",
+      "steps": [
+        { "do": "open", "path": "/alerts?tab=rules" },
+        { "do": "fill", "target": { "label": "이름 검색" }, "value": "cpu" },
+        { "do": "expect" }
+      ],
+      "expect_before": {
+        "visible": [ { "testid": "rule-count", "text": "알림 룰 6" } ]
+      },
+      "expect_after": {
+        "visible": [ { "testid": "rule-count", "text": "알림 룰 2" }, { "role": "row", "count": 2 } ],
+        "requests": [ { "method": "GET", "path": "/api/v1/alerts/rules", "status": 200, "fields": ["rules"] } ],
+        "observe": [ { "kind": "sql", "via": "pg", "query": "select count(*) from alert_rule where name like '%cpu%'", "expect": "2" } ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
+    }
+  ]
+}
+```
+
+### 머리 칸
+
+| 칸 | 뜻 |
+|---|---|
+| `format` | 형식 판. 지금 1 |
+| `build_probe` | 시험 서버에 떠 있는 판을 읽는 명령. 실행기와 바깥 루프가 시작 · 끝에 돌려 판이 바뀌었으면 멈춘다 |
+| `builds.before` · `builds.after` | `build_probe` 출력에 이 문자열이 있으면 그 판이다. 실행기는 `after` 판이면 `expect_after`, `before` 판이면 `expect_before` 로 판정한다. 둘 다 아니면 멈춘다 |
+| `name_rules` | 시험이 만드는 객체의 접두(`prefix`)와 제품 이름 규칙(`patterns` · 종류 → 정규식). `write_targets` · `fixtures` 의 이름이 여기에 맞아야 한다 |
+| `accounts` | 역할 → 시험 계정 목록. 계정마다 갈래 하나(계정당 동시 세션 하나) |
+| `observe_commands` | 끝 관찰 명령 틀(이름 → 앞부분). 비밀은 환경 변수로만 넘기고 이 파일에 적지 않는다 |
+
+### 시나리오 칸
+
+| 칸 | 필수 | 뜻 |
+|---|---|---|
+| `id` | 예 | `<묶음>-<기능>-<옵션>` · `<묶음>-<기능>-DENY-<역할>` · `<묶음>-<기능>-EMPTY` · `BUG-<묶음>-<번호>` · `SOAK-<화면>` · `CTRL-<갈래>`. 파일 안에서 하나 |
+| `feature` | 예 | 기능 명세 표의 행 |
+| `role` | 예 | `accounts` 의 키 |
+| `path` | 예 | 처음 여는 경로 |
+| `runner` | 예 | `aside`(공용 실행기가 LLM 없이 돈다) · `llm`(조작 낱말로 못 쓰는 줄 · codex 실행기로 넘긴다 · `why` 칸에 사유) |
+| `steps` | `runner: aside` 이면 예 | 조작 낱말 목록(아래) |
+| `expect` 또는 `expect_before` · `expect_after` | 예 | 고칠 계획이 없는 줄은 `expect` 하나. 고칠 줄(BUG- · 이번 계획이 바꾸는 동작)은 둘로 나눈다 |
+| `global` | 예(`null` 가능) | 전역 설정을 바꾸는 줄이면 `{ "read": "<지금 값 읽는 명령>", "restore": "<되돌리는 명령>" }` |
+| `fixtures` | 예(빈 목록 가능) | 미리 있어야 하는 시험 데이터(이름은 `name_rules` 를 따른다) |
+| `write_targets` | 예(빈 목록 가능) | 이 줄이 「저장 · 적용 · 삭제 · 공개 · 발송」을 누르는 대상 이름. 시험 접두 밖이면 `global` 이 있어야 한다 |
+
+### 조작 낱말(`steps[].do`)
+
+| 낱말 | 칸 | 하는 일 |
+|---|---|---|
+| `open` | `path` | 주소로 연다 |
+| `click` | `target` | 누른다. 쓰기 단추면 그 대상이 `write_targets` 에 있어야 한다 |
+| `fill` | `target` · `value` | 입력란에 쓴다. 비밀번호는 `value` 대신 `secret: "<계정>"`(루프백 실행기에서 받는다) |
+| `select` | `target` · `value` | 고르기 상자 · 탭 · 칩에서 고른다 |
+| `reload` | — | 같은 주소로 새로 읽는다(F5). 쿼리 없는 주소로 다시 들어가는 것과 다르다 |
+| `wait` | `ms` 또는 `target` | 시간 또는 요소가 보일 때까지 |
+| `expect` | — | 이 자리에서 판정한다(기대 블록을 본다). 여러 번 둘 수 있다 |
+
+`target` 은 `{ "testid": … }` · `{ "role": …, "name": … }` · `{ "label": … }` · `{ "text": … }` 중 하나다(앞쪽일수록 우선). CSS 선택자는 쓰지 않는다.
+「모든 단추를 차례로 누른다」 같은 일괄 조작은 낱말이 없다 — 누를 단추를 하나씩 적는다.
+
+### 기대 블록(`expect` · `expect_before` · `expect_after`)
+
+| 칸 | 뜻 |
+|---|---|
+| `visible` | 보여야 할 요소: `target` 칸 + `count`(정확한 수) 또는 `min` · `text`(포함 문구). 보이는 것만 센다 — DOM 에만 있으면 0 |
+| `absent` | 보이면 안 되는 요소 |
+| `requests` | 기대 요청: `method` · `path`(접두 일치) · `status` · `fields`(응답 최상위에 있어야 할 키) |
+| `observe` | 끝 관찰: `kind`(`sql` · `http` · `file`) · `via`(`observe_commands` 이름) · `query` 또는 `url` 또는 `path` · `expect`(출력이 이 문자열을 포함) |
+
+## `results.jsonl`
+
+```json
+{"id":"C-2-01","verdict":"PASS","reason":"rule-count 「알림 룰 2」 · 행 2 · GET /alerts/rules 200","build":"web:fs-abc1234","expect":"after","visible":{"rule-count":1,"row":2},"dom":{"rule-count":1,"row":2},"requests":[{"method":"GET","path":"/api/v1/alerts/rules","status":200,"ms":84,"body":"evidence/C-2-01/req-1.json"}],"observe":[{"via":"pg","out":"2","ok":true,"ms":310}],"ms":4210,"capture":"evidence/C-2-01/final.png","runner":"aside","at":"2026-12-02T10:20:00+09:00"}
+```
+
+- `verdict`: `PASS` · `FAIL` · `N/A`(사유 필수) · `NOT_RUN`(바깥 루프가 진척 없음으로 끝낼 때 · 사유 필수).
+- `requests[].body` 는 응답 본문을 저장한 파일 경로다(원인 추정 대신 본문을 본다). `ms` 는 요청 · 관찰 · 줄 전체 소요 시간이다.
+- 판정 표(`e2e-rules.md` 3절)도 같은 `id` 로 쓴다.
+
+## 검사기가 막는 것
+
+`e2e/validate.py` 가 rc 1 로 막는다(`hooks/e2e-validate.test.sh` 가 대조군 픽스처로 잠근다):
+
+1. 빠진 필수 칸 · 알 수 없는 칸 이름
+2. 알 수 없는 조작 낱말 · `target` 형식
+3. `id` 중복
+4. `role` 이 `accounts` 에 없음 · 계정 목록이 빔
+5. `write_targets` · `fixtures` 이름이 `name_rules.prefix` 로 시작하지 않는데 `global` 이 없음 · `name_rules.patterns` 정규식 위반
+6. `global` 이 있는데 `read` 나 `restore` 가 빔
+7. `BUG-` 줄인데 `expect_before` · `expect_after` 둘이 아님
+8. `runner: llm` 인데 `why` 가 빔 · `runner: aside` 인데 `steps` 가 빔 또는 `expect` 낱말이 없음
