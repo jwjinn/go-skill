@@ -2,7 +2,7 @@
 """리뷰에 쓸 codex 계정이 **허용된 계정인가**를 판정한다 (2026-09-18 · fail-closed).
 
 사용자 지시(2026-09-18): 「codex 계정이 둘인데 `jwjinn@gmail.com` 은 개인 계정이라
-**codex 리뷰에 절대 사용하게 하지 마라.** 회사 계정 `@maymust.com` 에서만 쓰게 해 달라.」
+**codex 리뷰에 절대 사용하게 하지 마라.** 회사 계정 `@example.com` 에서만 쓰게 해 달라.」
 
 ⭐ 왜 스크립트인가: 「회사 계정으로 로그인한 뒤에 돌려라」를 지시문에 적어 두면 그것은
   규율이고, 빠뜨렸을 때 **아무 표시 없이** 개인 계정으로 리뷰가 돈다. 산출물이 똑같아
@@ -18,8 +18,8 @@
   (`~/Library/Application Support/orca/codex-accounts/<uuid>/home`), 그 변수가 없는 셸은
   `~/.codex` 로 떨어진다 — 2026-09-18 실측에서 그 둘이 서로 다른 계정이었다.
 
-⚠⚠ 도메인 비교에는 `@` 를 포함시킨다. `endswith("maymust.com")` 만 보면
-  `attacker-maymust.com` 도 통과한다(대조군이 그 경로를 잡는다).
+⚠⚠ 도메인 비교에는 `@` 를 포함시킨다. `endswith("example.com")` 만 보면
+  `attacker-example.com` 도 통과한다(대조군이 그 경로를 잡는다).
 
 정책이 어디서 오나 (앞의 것이 이긴다):
   ① env `CLAUDE_REVIEW_CODEX_DOMAINS` — 콤마로 나눈 도메인 목록. 기기 단위 정책
