@@ -1,0 +1,531 @@
+{
+  "format": 1,
+  "plan": "aside-run-fixture",
+  "environment": "가짜 시험 서버 http://app.test",
+  "build_probe": "cat \"$FAKE_ASIDE_STATE/build\" && test ! -e \"$FAKE_ASIDE_STATE/probe-fail\"",
+  "builds": {
+    "before": "web:v1.0.0",
+    "after": "web:fs-abc1234"
+  },
+  "name_rules": {
+    "prefix": "e2e-t-",
+    "patterns": {
+      "rule": "^e2e-t-[a-z0-9-]+$"
+    }
+  },
+  "accounts": {
+    "viewer": [
+      "rest.staff"
+    ],
+    "operator": [
+      "genos.multi"
+    ]
+  },
+  "observe_commands": {
+    "echo": "echo"
+  },
+  "scenarios": [
+    {
+      "id": "T-1-01",
+      "feature": "T-1 알림 룰 목록",
+      "role": "viewer",
+      "path": "/alerts",
+      "runner": "aside",
+      "steps": [
+        {
+          "do": "open",
+          "path": "/alerts"
+        },
+        {
+          "do": "select",
+          "target": {
+            "role": "tablist",
+            "name": "알림 하위 메뉴"
+          },
+          "value": "룰"
+        },
+        {
+          "do": "fill",
+          "target": {
+            "label": "이름 검색"
+          },
+          "value": "cpu"
+        },
+        {
+          "do": "expect"
+        }
+      ],
+      "expect": {
+        "visible": [
+          {
+            "testid": "rule-count",
+            "text": "알림 룰 2"
+          },
+          {
+            "role": "row",
+            "count": 2
+          }
+        ],
+        "absent": [
+          {
+            "role": "button",
+            "name": "새 룰"
+          }
+        ],
+        "requests": [
+          {
+            "method": "GET",
+            "path": "/api/v1/alerts/rules",
+            "status": 200,
+            "fields": [
+              "rules"
+            ]
+          }
+        ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
+    },
+    {
+      "id": "BUG-T-2",
+      "feature": "T-2 가림",
+      "role": "viewer",
+      "path": "/k8s",
+      "runner": "aside",
+      "steps": [
+        {
+          "do": "open",
+          "path": "/k8s"
+        },
+        {
+          "do": "reload"
+        },
+        {
+          "do": "wait",
+          "ms": 10
+        },
+        {
+          "do": "expect"
+        }
+      ],
+      "expect_before": {
+        "visible": [
+          {
+            "testid": "bug-banner"
+          }
+        ]
+      },
+      "expect_after": {
+        "visible": [
+          {
+            "testid": "fixed-banner",
+            "count": 1
+          }
+        ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
+    },
+    {
+      "id": "CTRL-V",
+      "feature": "T-1 대조군",
+      "role": "viewer",
+      "path": "/alerts",
+      "runner": "aside",
+      "steps": [
+        {
+          "do": "open",
+          "path": "/alerts"
+        },
+        {
+          "do": "expect"
+        }
+      ],
+      "expect": {
+        "visible": [
+          {
+            "role": "row",
+            "count": 5
+          }
+        ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
+    },
+    {
+      "id": "T-1-03",
+      "feature": "T-1 느린 화면",
+      "role": "viewer",
+      "path": "/slow",
+      "runner": "aside",
+      "steps": [
+        {
+          "do": "open",
+          "path": "/slow"
+        },
+        {
+          "do": "expect"
+        }
+      ],
+      "expect": {
+        "visible": [
+          {
+            "role": "main"
+          }
+        ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
+    },
+    {
+      "id": "T-1-04",
+      "feature": "T-1 룰 삭제",
+      "role": "viewer",
+      "path": "/alerts",
+      "runner": "aside",
+      "steps": [
+        {
+          "do": "open",
+          "path": "/alerts"
+        },
+        {
+          "do": "click",
+          "target": {
+            "role": "button",
+            "name": "삭제"
+          }
+        },
+        {
+          "do": "expect"
+        }
+      ],
+      "expect": {
+        "visible": [
+          {
+            "role": "main"
+          }
+        ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
+    },
+    {
+      "id": "T-1-05",
+      "feature": "T-1 이름 없는 쓰기 단추",
+      "role": "viewer",
+      "path": "/alerts",
+      "runner": "aside",
+      "steps": [
+        {
+          "do": "open",
+          "path": "/alerts"
+        },
+        {
+          "do": "click",
+          "target": {
+            "testid": "row-action"
+          }
+        },
+        {
+          "do": "expect"
+        }
+      ],
+      "expect": {
+        "visible": [
+          {
+            "role": "main"
+          }
+        ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
+    },
+    {
+      "id": "T-1-06",
+      "feature": "T-1 모든 단추 순회",
+      "role": "viewer",
+      "path": "/alerts",
+      "runner": "llm",
+      "why": "조작 낱말로 못 쓰는 무작위 순회",
+      "expect": {
+        "visible": [
+          {
+            "role": "main"
+          }
+        ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
+    },
+    {
+      "id": "T-1-07",
+      "feature": "T-1 숨은 요소",
+      "role": "viewer",
+      "path": "/alerts",
+      "runner": "aside",
+      "steps": [
+        {
+          "do": "open",
+          "path": "/alerts"
+        },
+        {
+          "do": "expect"
+        }
+      ],
+      "expect": {
+        "visible": [
+          {
+            "testid": "hidden-only"
+          }
+        ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
+    },
+    {
+      "id": "T-2-01",
+      "feature": "T-2 보고서 거절",
+      "role": "operator",
+      "path": "/reports",
+      "runner": "aside",
+      "steps": [
+        {
+          "do": "open",
+          "path": "/reports"
+        },
+        {
+          "do": "click",
+          "target": {
+            "role": "button",
+            "name": "보고서"
+          }
+        },
+        {
+          "do": "wait",
+          "target": {
+            "role": "dialog"
+          }
+        },
+        {
+          "do": "expect"
+        }
+      ],
+      "expect": {
+        "visible": [
+          {
+            "role": "dialog",
+            "count": 1
+          }
+        ],
+        "requests": [
+          {
+            "method": "POST",
+            "path": "/api/v1/reports/preview",
+            "status": 403
+          }
+        ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
+    },
+    {
+      "id": "T-2-02",
+      "feature": "T-2 끝 관찰",
+      "role": "operator",
+      "path": "/reports",
+      "runner": "aside",
+      "steps": [
+        {
+          "do": "open",
+          "path": "/reports"
+        },
+        {
+          "do": "expect"
+        }
+      ],
+      "expect": {
+        "visible": [
+          {
+            "role": "main"
+          }
+        ],
+        "observe": [
+          {
+            "kind": "file",
+            "via": "echo",
+            "path": "ok-2",
+            "expect": "ok-2"
+          }
+        ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
+    },
+    {
+      "id": "T-1-08",
+      "feature": "T-1 시험 룰 삭제",
+      "role": "viewer",
+      "path": "/alerts",
+      "runner": "aside",
+      "steps": [
+        {
+          "do": "open",
+          "path": "/alerts"
+        },
+        {
+          "do": "click",
+          "target": {
+            "role": "button",
+            "name": "e2e-t-r1 삭제"
+          }
+        },
+        {
+          "do": "expect"
+        }
+      ],
+      "expect": {
+        "visible": [
+          {
+            "role": "main"
+          }
+        ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": [
+        {
+          "kind": "rule",
+          "name": "e2e-t-r1"
+        }
+      ]
+    },
+    {
+      "id": "T-1-09",
+      "feature": "T-1 비밀 입력 줄",
+      "role": "viewer",
+      "path": "/alerts",
+      "runner": "aside",
+      "steps": [
+        {
+          "do": "open",
+          "path": "/alerts"
+        },
+        {
+          "do": "fill",
+          "target": {
+            "label": "확인 비밀번호"
+          },
+          "secret": "rest.staff"
+        },
+        {
+          "do": "expect"
+        }
+      ],
+      "expect": {
+        "visible": [
+          {
+            "role": "main"
+          }
+        ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
+    },
+    {
+      "id": "T-1-10",
+      "feature": "T-1 인증 확인 장애",
+      "role": "viewer",
+      "path": "/alerts",
+      "runner": "aside",
+      "steps": [
+        {
+          "do": "open",
+          "path": "/alerts"
+        },
+        {
+          "do": "expect"
+        }
+      ],
+      "expect": {
+        "visible": [
+          {
+            "role": "main"
+          }
+        ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
+    },
+    {
+      "id": "T-1-11",
+      "feature": "T-1 POST 만 관찰",
+      "role": "viewer",
+      "path": "/alerts",
+      "runner": "aside",
+      "steps": [
+        {
+          "do": "open",
+          "path": "/alerts"
+        },
+        {
+          "do": "expect"
+        }
+      ],
+      "expect": {
+        "visible": [
+          {
+            "role": "main"
+          }
+        ],
+        "requests": [
+          {
+            "method": "GET",
+            "path": "/api/v1/x",
+            "status": 200
+          }
+        ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
+    },
+    {
+      "id": "T-9-01",
+      "feature": "T-9 판 바뀜",
+      "role": "viewer",
+      "path": "/",
+      "runner": "aside",
+      "steps": [
+        {
+          "do": "open",
+          "path": "/"
+        },
+        {
+          "do": "expect"
+        }
+      ],
+      "expect": {
+        "visible": [
+          {
+            "role": "main"
+          }
+        ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
+    }
+  ]
+}

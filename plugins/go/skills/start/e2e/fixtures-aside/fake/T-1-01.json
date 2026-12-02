@@ -1,0 +1,9 @@
+{
+  "page": [ [ { "testid": "rule-count", "text": "알림 룰 2" }, 1, 1 ], [ { "role": "row" }, 2, 2 ], [ { "role": "button", "name": "새 룰" }, 0, 0 ] ],
+  "net": [
+    { "method": null, "url": "http://app.test/api/v1/alerts/rules?q=cpu", "status": 200, "ms": 12, "body": null },
+    { "method": null, "url": "http://app.test/api/v1/auth/me", "status": 200, "ms": 3, "body": null }
+  ],
+  "refetch": [ { "url": "http://app.test/api/v1/alerts/rules?q=cpu", "status": 200, "ms": 5, "body": "refetch-0.json" } ],
+  "files": { "refetch-0.json": "{\"rules\": []}" }
+}

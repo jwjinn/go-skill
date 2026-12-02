@@ -1,0 +1,5 @@
+{
+  "page": [ [ { "role": "dialog" }, 1, 1 ] ],
+  "net": [ { "method": "POST", "url": "http://app.test/api/v1/reports/preview", "status": 403, "ms": 40, "body": "req-0.json" } ],
+  "files": { "req-0.json": "{\"error\": \"forbidden\"}" }
+}
