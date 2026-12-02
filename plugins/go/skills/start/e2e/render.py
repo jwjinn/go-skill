@@ -3,7 +3,7 @@
 """scenarios.json · results.jsonl → docs/E2E-<slug>.md 의 표. 정본: ../e2e-format.md.
 
   render.py spec scenarios.json
-  render.py results scenarios.json results.jsonl
+  render.py results scenarios.json results.jsonl [--build before]   (기본 after · 그 판의 결과만 센다)
 """
 import json
 import re
@@ -159,11 +159,28 @@ def last_lines(path):
     return last, bad
 
 
-def results(doc, path):
+def evidenced(o, block):
+    vis = o.get("visible")
+    if block.get("visible") and not (isinstance(vis, dict) and vis):
+        return False
+    got = [r for r in o.get("requests") or [] if isinstance(r, dict)]
+    for w in block.get("requests", []):
+        if not any(str(r.get("method", "")).upper() == w.get("method", "GET").upper()
+                   and str(r.get("path", "")).startswith(w.get("path", "")) and r.get("status") == w.get("status") for r in got):
+            return False
+    obs = [x for x in o.get("observe") or [] if isinstance(x, dict)]
+    if block.get("observe") and not (len(obs) >= len(block["observe"]) and all(x.get("ok") is True for x in obs)):
+        return False
+    return True
+
+
+def results(doc, path, side="after"):
     last, bad = last_lines(path)
-    ids = [r.get("id") for r in doc.get("scenarios", [])]
+    target = (doc.get("builds") or {}).get(side)
+    scen = {r.get("id"): r for r in doc.get("scenarios", [])}
+    ids = list(scen)
     count = {v: 0 for v in VERDICTS}
-    other = missing = 0
+    other = missing = stale = weak = ctrl_ok = ctrl_bad = 0
     rows = []
     for i in ids:
         o = last.get(i)
@@ -172,24 +189,50 @@ def results(doc, path):
             rows.append((i, "미실행", "결과 줄 없음", "", "", ""))
             continue
         v = o.get("verdict")
-        if v in count:
+        if v in ("PASS", "FAIL", "N/A") and o.get("build") != target:
+            missing += 1
+            stale += 1
+            rows.append((i, "미실행", f"다른 판의 결과({o.get('build')}) · 이 판({target})에서 돌지 않았다", o.get("build"), o.get("ms"), o.get("capture")))
+            continue
+        row = scen[i]
+        block = row.get("expect") if "expect" in row else row.get(f"expect_{side}") or {}
+        shown = v
+        if v == "PASS" and not evidenced(o, block):
+            weak += 1
+            v = shown = "FAIL"
+            o = dict(o, reason="근거 빠진 PASS(기대 블록의 visible · requests · observe 기록이 없다) · " + str(o.get("reason")))
+        if str(i).startswith("CTRL-"):
+            if v == "FAIL":
+                ctrl_ok += 1
+                shown = "FAIL(대조군 · 정상)"
+            else:
+                ctrl_bad += 1
+                count["FAIL"] += 1
+                shown = f"{v}(대조군이 FAIL 하지 않았다 · 판정기 고장)"
+        elif v in count:
             count[v] += 1
         else:
             other += 1
-        rows.append((i, v, o.get("reason"), o.get("build"), o.get("ms"), o.get("capture")))
-    extra = [k for k in last if k not in set(ids)]
+        rows.append((i, shown, o.get("reason"), o.get("build"), o.get("ms"), o.get("capture")))
+    extra = [k for k in last if k not in scen]
     for k in extra:
         o = last[k]
         rows.append((k, f"{o.get('verdict')}(시나리오에 없음)", o.get("reason"), o.get("build"), o.get("ms"), o.get("capture")))
 
     summary = [f"{v} {count[v]}" for v in VERDICTS] + [f"미실행 {missing}", f"합계 {len(ids)}"]
+    if ctrl_ok or ctrl_bad:
+        summary.append(f"대조군 FAIL {ctrl_ok}(정상) · 대조군 FAIL 아님 {ctrl_bad}")
+    if weak:
+        summary.append(f"근거 빠진 PASS {weak}(FAIL 로 셈)")
+    if stale:
+        summary.append(f"다른 판 결과 {stale}(미실행으로 셈)")
     if other:
         summary.append(f"형식 밖 판정 {other}")
     if extra:
         summary.append(f"시나리오에 없는 결과 {len(extra)}")
     if bad:
         summary.append(f"읽지 못한 줄 {bad}")
-    L = ["## 결과", "", " · ".join(summary), "",
+    L = ["## 결과", "", f"판 {side}: {target}", "", " · ".join(summary), "",
          "| 번호 | 판정 | 근거 | 판 | 소요 ms | 캡처 |", "|---|---|---|---|---|---|"]
     for r in rows:
         L.append("| " + " | ".join(cell(x) for x in r) + " |")
@@ -201,9 +244,9 @@ def main(argv):
         with open(argv[2], encoding="utf-8") as f:
             sys.stdout.write(spec(json.load(f)))
         return 0
-    if len(argv) == 4 and argv[1] == "results":
+    if argv[1:2] == ["results"] and (len(argv) == 4 or (len(argv) == 6 and argv[4] == "--build" and argv[5] in ("before", "after"))):
         with open(argv[2], encoding="utf-8") as f:
-            sys.stdout.write(results(json.load(f), argv[3]))
+            sys.stdout.write(results(json.load(f), argv[3], argv[5] if len(argv) == 6 else "after"))
         return 0
     print(__doc__.strip(), file=sys.stderr)
     return 2

@@ -100,21 +100,26 @@ async function guard(l) {
   await l.waitFor({state: 'attached', timeout: cfg.actMs});
   const [own, ctx] = await l.evaluate(e => {
     const c = e.closest('[role=row],tr,li,[role=dialog],dialog,form');
-    return [[e.innerText, e.getAttribute('aria-label'), e.getAttribute('title'), e.value].filter(Boolean).join(' '), (c ? c.innerText : '') + ' ' + location.href];
+    return [[e.innerText, e.getAttribute('aria-label'), e.getAttribute('title'), e.value].filter(Boolean).join(' '), c ? c.innerText : ''];
   });
   if (WRITE_RE.test(own) && !writeAllowed(own + ' ' + ctx, cfg.writeTargets)) throw new Error('WRITE_UNDECLARED ' + own.slice(0, 80));
 }
 async function choose(l, value) {
   const [tag, role] = await l.evaluate(e => [e.tagName, e.getAttribute('role')]);
   if (tag === 'SELECT') {
+    if (WRITE_RE.test(value) && !writeAllowed(value, cfg.writeTargets)) throw new Error('WRITE_UNDECLARED ' + value.slice(0, 80));
     try { await l.selectOption({label: value}, {timeout: cfg.actMs}); } catch { await l.selectOption(value, {timeout: cfg.actMs}); }
     return;
   }
   if (role === 'combobox' || role === 'listbox') {
     if (role === 'combobox') await l.click({timeout: cfg.actMs});
-    return P.getByRole('option', {name: value, exact: true}).first().click({timeout: cfg.actMs});
+    const o = P.getByRole('option', {name: value, exact: true}).first();
+    await guard(o);
+    return o.click({timeout: cfg.actMs});
   }
-  return l.getByText(value, {exact: true}).first().click({timeout: cfg.actMs});
+  const o = l.getByText(value, {exact: true}).first();
+  await guard(o);
+  return o.click({timeout: cfg.actMs});
 }
 async function go(path) {
   await takeNet();

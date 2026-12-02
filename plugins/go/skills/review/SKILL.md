@@ -24,7 +24,7 @@ argument-hint: "[--base <ref>] [--no-pr] [--merge] [집중 영역 한 문장]"
   발견을 분류할 때 그 기준을 쓴다.
 - **E2E 증적을 확인한다.** 이 변경이 속한 계획(`.claude/plans/*/plan.md`)에 「E2E 시나리오」가 「없음」이 아니면, 명세 문서
   `docs/E2E-<slug>.md` 와 그 `scenarios.json` · `results.jsonl` 을 읽고 `python3 <이 스킬 폴더>/../start/e2e/render.py results <scenarios.json> <results.jsonl>`
-  로 센다(형식 `<이 스킬 폴더>/../start/e2e-format.md`). 바뀐 화면마다 `SOAK-<화면>`(오래 띄우기 · 무작위 클릭 · 창 크기) 줄이 있는지도 본다. 결과가 없는 줄 · `NOT_RUN` · 빠진 SOAK 줄 · FAIL 이 남아 있으면 **must_fix** 로 적고(이유: 화면에서
+  로 센다(형식 `<이 스킬 폴더>/../start/e2e-format.md`). 바뀐 화면마다 `SOAK-<화면>`(오래 띄우기 · 무작위 클릭 · 창 크기) 줄이 있는지도 본다. 요약은 `builds.after` 판의 줄만 세고 근거 빠진 PASS · FAIL 하지 않은 대조군을 FAIL 로 센다. 결과가 없는 줄 · `NOT_RUN` · 빠진 SOAK 줄 · FAIL 이 남아 있으면 **must_fix** 로 적고(이유: 화면에서
   실제로 눌러 본 증거 없음) 기본 브랜치로 가는 PR 이면 머지하지 않는다. `N/A` 는 사유가 있어야 통과다. E2E 에서 FAIL 했다가
   고친 영역은 2단계 집중 영역 문장에 넣는다(고친 곳이 다시 깨지는 경로를 codex 가 보게). 병렬 워커(`--no-pr`)에서는 건너뛴다 — E2E 는
   합본 뒤 /go:start 2-c 몫이다.

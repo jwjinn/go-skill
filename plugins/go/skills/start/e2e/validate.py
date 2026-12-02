@@ -98,6 +98,9 @@ def check_block(sid, label, b, doc):
         err(sid, 1, f"{label}: 알 수 없는 칸 {sorted(bad)}")
     if not any(isinstance(b.get(k), list) and b.get(k) for k in BLOCK_KEYS):
         err(sid, 1, f"{label}: visible · absent · requests · observe 가 모두 비었다")
+    vis = b.get("visible") if isinstance(b.get("visible"), list) else []
+    if b.get("absent") and not any(isinstance(it, dict) and it.get("count", it.get("min", 1)) > 0 for it in vis):
+        err(sid, 1, f"{label}: absent 에는 1 개 이상 보여야 할 visible 을 함께 둔다(화면이 떴다는 근거)")
     for k in ("visible", "absent"):
         v = b.get(k, [])
         if not isinstance(v, list):
@@ -127,8 +130,8 @@ def check_block(sid, label, b, doc):
         for n in ("method", "path"):
             if not text(r.get(n)):
                 err(sid, 1, f"{w}: {n} 가 비었다")
-        if "status" in r and not (isinstance(r["status"], int) and not isinstance(r["status"], bool)):
-            err(sid, 1, f"{w}: status 는 정수다")
+        if not (isinstance(r.get("status"), int) and not isinstance(r.get("status"), bool)):
+            err(sid, 1, f"{w}: status 는 정수다(필수)")
         if "fields" in r and not (isinstance(r["fields"], list) and all(text(f) for f in r["fields"])):
             err(sid, 1, f"{w}: fields 는 문자열 목록이다")
     obs = b.get("observe", [])
@@ -205,6 +208,8 @@ def check_row(idx, row, doc, seen):
         err(sid, 1, f"알 수 없는 칸 {sorted(unknown)}")
     if sid.startswith("#"):
         err(sid, 1, "id 가 비었다")
+    elif not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", sid):
+        err(sid, 1, "id 는 영문 · 숫자로 시작하고 영문 · 숫자 · . _ - 만 쓴다(증적 폴더 이름이 된다)")
     elif sid in seen:
         err(sid, 3, f"id 중복(#{seen[sid]} 과 같다)")
     else:

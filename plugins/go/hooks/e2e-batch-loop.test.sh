@@ -24,7 +24,7 @@ cat > "$D/half.sh" <<'SH'
 n=$(wc -l < "$2" | tr -d ' ')
 echo "$n $1" >> "$3/calls"
 head -n $(( (n + 1) / 2 )) "$2" | while IFS= read -r i; do
-  printf '{"id":"%s","verdict":"PASS","reason":"가짜 실행기","build":"web:fs-abc1234","visible":{"rule-count":1},"requests":[{"method":"GET","path":"/api/v1/alerts/rules","status":200}]}\n' "$i" >> "$3/results.jsonl"
+  printf '{"id":"%s","verdict":"PASS","reason":"가짜 실행기","build":"web:fs-abc1234","expect":"after","visible":{"rule-count":1,"row":2},"requests":[{"method":"GET","path":"/api/v1/alerts/rules","status":200}]}\n' "$i" >> "$3/results.jsonl"
 done
 [ -n "${AFTER:-}" ] && eval "$AFTER"
 exit 0
@@ -97,7 +97,7 @@ echo "=== (h) 기대 블록의 visible · requests 근거가 없는 PASS 는 끝
 cat > "$D/bare.sh" <<'SH'
 echo x >> "$3/calls"
 while IFS= read -r i; do
-  printf '{"id":"%s","verdict":"PASS","reason":"근거 없음","build":"web:fs-abc1234","visible":{"rule-count":1}}\n' "$i" >> "$3/results.jsonl"
+  printf '{"id":"%s","verdict":"PASS","reason":"근거 없음","build":"web:fs-abc1234","expect":"after","visible":{"rule-count":1,"row":2}}\n' "$i" >> "$3/results.jsonl"
 done < "$2"
 SH
 mksc "$D/h.json" 2
@@ -122,6 +122,57 @@ PY
 o=$(bash "$L" "$D/j.json" "bash $D/half.sh" "$D/j" --runner aside); rc=$?
 [ "$rc" -eq 0 ] && [ "$(count "$D/j/results.jsonl" PASS)" -eq 2 ] && ! grep -q 'S-03\|S-04\|NOT_RUN' "$D/j/results.jsonl" \
   && ok "rc 0 · aside 줄 S-01 · S-02 만" || no "rc=$rc $(cat "$D/j/results.jsonl" 2>/dev/null)"
+
+echo "=== (k) 엉뚱한 근거(다른 판의 기대 · 다른 요청)는 끝난 줄이 아니다"
+cat > "$D/wrong.sh" <<'SH'
+echo x >> "$3/calls"
+while IFS= read -r i; do
+  printf '{"id":"%s","verdict":"PASS","reason":"r","build":"web:fs-abc1234","expect":"before","visible":{"a":0,"b":0},"requests":[{"method":"GET","path":"/api/v1/alerts/rules","status":200}]}\n' "$i" >> "$3/results.jsonl"
+  printf '{"id":"%s","verdict":"PASS","reason":"r","build":"web:fs-abc1234","expect":"after","visible":{"a":0,"b":0},"requests":[{"method":"GET","path":"/api/wrong","status":500}]}\n' "$i" >> "$3/results.jsonl"
+done < "$2"
+SH
+mksc "$D/k.json" 2
+o=$(bash "$L" "$D/k.json" "bash $D/wrong.sh" "$D/k"); rc=$?
+[ "$rc" -eq 2 ] && ok "expect before 인 수정 후 판 PASS · 다른 경로 500 요청 → rc 2" || no "rc=$rc $o"
+
+echo "=== (l) --only 는 같은 판의 앞선 결과가 있어도 다시 돈다(기대를 고친 뒤)"
+mksc "$D/l.json" 3; mkdir -p "$D/l"
+printf '{"id":"S-02","verdict":"FAIL","reason":"옛 기대","build":"web:fs-abc1234","expect":"after"}\n' > "$D/l/results.jsonl"
+printf 'S-02\n' > "$D/l.only"
+o=$(bash "$L" "$D/l.json" "bash $D/half.sh" "$D/l" --only "$D/l.only"); rc=$?
+[ "$rc" -eq 0 ] && [ "$(wc -l < "$D/l/calls" | tr -d ' ')" -eq 1 ] && tail -1 "$D/l/results.jsonl" | grep -q '"S-02","verdict":"PASS"' \
+  && ok "S-02 를 다시 줬다" || no "rc=$rc $(cat "$D/l/calls" 2>/dev/null)"
+
+echo "=== (m) global 줄은 --global 에서만"
+mksc "$D/m.json" 3
+"$PYTHON" - "$D/m.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+d["scenarios"][0]["global"] = {"read": "r", "restore": "w"}
+json.dump(d, open(sys.argv[1], "w", encoding="utf-8"), ensure_ascii=False)
+PY
+o=$(bash "$L" "$D/m.json" "bash $D/half.sh" "$D/m"); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q '"S-01"' "$D/m/results.jsonl" && ok "기본은 global 줄(S-01)을 뺀다" || no "rc=$rc"
+o=$(bash "$L" "$D/m.json" "bash $D/half.sh" "$D/m" --global); rc=$?
+[ "$rc" -eq 0 ] && grep -q '"S-01"' "$D/m/results.jsonl" && [ "$(tail -1 "$D/m/calls" | cut -d' ' -f1)" -eq 1 ] && ok "--global 은 S-01 만" || no "rc=$rc"
+
+echo "=== (n) 인자 · 판 확인"
+mksc "$D/n.json" 2
+o=$( (bash "$L" "$D/n.json" "bash $D/half.sh" "$D/n" --batch & p=$!; sleep 3; kill $p 2>/dev/null && echo HANG; wait $p) 2>&1); 
+case "$o" in *HANG*) no "끝에 값 없는 --batch 가 멈추지 않는다" ;; *) ok "끝에 값 없는 --batch → 바로 끝남" ;; esac
+echo "web:fs-abc1234 web:v1.21.0" > "$D/build.txt"
+o=$(bash "$L" "$D/n.json" "bash $D/half.sh" "$D/n2" 2>&1); rc=$?
+[ "$rc" -eq 1 ] && ok "build_probe 에 before · after 가 둘 다 보이면(롤아웃 중) rc 1" || no "rc=$rc $o"
+echo "web:fs-abc1234" > "$D/build.txt"
+mksc "$D/n3.json" 4
+"$PYTHON" - "$D/n3.json" "$D/build.txt" "$D/flag" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+d["build_probe"] = f"cat '{sys.argv[2]}'; [ ! -e '{sys.argv[3]}' ]"
+json.dump(d, open(sys.argv[1], "w", encoding="utf-8"), ensure_ascii=False)
+PY
+o=$(AFTER=": > $D/flag" bash "$L" "$D/n3.json" "bash $D/half.sh" "$D/n3" --batch 2); rc=$?
+[ "$rc" -eq 4 ] && ok "배치 뒤 build_probe 가 실패하면(출력은 같아도) rc 4" || no "rc=$rc $o"
 
 echo "=== (d) build_probe 출력이 중간에 바뀌면 멈춘다"
 mksc "$D/d.json" 6

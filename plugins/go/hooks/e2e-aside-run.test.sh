@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# skills/start/e2e/aside-run.py 시험. 진짜 aside 대신 PATH 앞에 둔 가짜(fixtures-aside/fake_aside.py)를 쓴다.
 SELF=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 E2E="$SELF/../skills/start/e2e"
 RUN="$E2E/aside-run.py"
@@ -113,6 +112,34 @@ fresh run7 'web:fs-abc1234'
 ids T-1-01
 "$PY" "$RUN" "$FIX/scenarios.json" "$D/ids.txt" "$O" --login "$FIX/login.json" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 2 ] && [ ! -e "$S/invocations" ] && [ ! -e "$O/results.jsonl" ] && ok "판 문자열을 내도 build_probe 가 실패하면 돌리지 않고 rc 2" || no "probe 실패 rc $rc"
+
+echo "=== ⑤ 전역 줄 · id · select 쓰기"
+mkg() {
+  "$PY" - "$FIX/scenarios.json" "$D/g.json" "$1" <<'PY'
+import copy, json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+r = next(x for x in d["scenarios"] if x["id"] == "T-1-01")
+r["global"] = {"read": 'cat "$GSTATE"', "restore": sys.argv[3]}
+s = copy.deepcopy(r); s["id"] = "S-1"; s["global"] = None; s["write_targets"] = []
+s["steps"] = [{"do": "open", "path": "/x"}, {"do": "select", "target": {"label": "동작"}, "value": "삭제"}, {"do": "expect"}]
+u = copy.deepcopy(s); u["id"] = "../x"
+d["scenarios"] += [s, u]
+json.dump(d, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)
+PY
+}
+export GSTATE="$D/gstate"; echo 30 > "$GSTATE"
+fresh run8 'web:fs-abc1234'; mkg 'echo 30 > "$GSTATE"'; ids T-1-01
+"$PY" "$RUN" "$D/g.json" "$D/ids.txt" "$O" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && [ ! -s "$O/results.jsonl" ] && ok "전역 줄은 --global-ok 없이 돌지 않는다" || no "전역 줄 rc $rc"
+"$PY" "$RUN" "$D/g.json" "$D/ids.txt" "$O" --global-ok >/dev/null 2>&1
+case "$(verdict T-1-01)" in PASS*) ok "--global-ok · 되돌린 값이 같으면 PASS" ;; *) no "T-1-01: $(verdict T-1-01)" ;; esac
+fresh run9 'web:fs-abc1234'; mkg 'echo 99 > "$GSTATE"'; echo 30 > "$GSTATE"
+"$PY" "$RUN" "$D/g.json" "$D/ids.txt" "$O" --global-ok >/dev/null 2>&1
+case "$(verdict T-1-01)" in FAIL*'복구 대조'*) ok "되읽은 전역 값이 다르면 FAIL" ;; *) no "T-1-01: $(verdict T-1-01)" ;; esac
+ids S-1; "$PY" "$RUN" "$D/g.json" "$D/ids.txt" "$O" >/dev/null 2>&1
+case "$(verdict S-1)" in FAIL*'쓰기 대상 미선언'*) ok "select 로 고르는 「삭제」도 write_targets 없으면 FAIL" ;; *) no "S-1: $(verdict S-1)" ;; esac
+ids '../x'; "$PY" "$RUN" "$D/g.json" "$D/ids.txt" "$O" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && [ ! -e "$D/run9/x" ] && ok "경로를 벗어나는 id 는 멈춘다" || no "id 경로 rc $rc"
 
 echo "=== ④ 비밀 바이트가 결과 폴더 어디에도 없다"
 ENC=$("$PY" -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$SECRET")

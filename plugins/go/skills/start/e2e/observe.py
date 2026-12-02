@@ -68,16 +68,16 @@ def observe_one(item, cmds, timeout, vals):
     if via not in cmds or kind not in ARG or not item.get(ARG[kind]):
         return dict(res, out="", ok=False, ms=0, reason="via · kind · 인자가 형식에 맞지 않는다(validate.py 를 먼저 돌린다)")
     rc, out, err, ms = run(f"{cmds[via]} {shlex.quote(item[ARG[kind]])}", timeout)
-    out, err = mask(out.strip(), vals)[:CAP], mask(err.strip(), vals)[:CAP]
     expect = item.get("expect", "")
     if rc is None:
         reason = f"시간 초과 {timeout:g}초"
     elif rc != 0:
         reason = f"rc={rc}"
-    elif expect and expect not in out:
+    elif expect and expect not in out.strip():
         reason = f"기대 「{expect}」 가 출력에 없다"
     else:
         reason = None
+    out, err = mask(out.strip(), vals)[:CAP], mask(err.strip(), vals)[:CAP]
     res.update(out=out, ok=reason is None, ms=ms)
     if reason:
         res["reason"] = mask(reason, vals)
@@ -86,13 +86,15 @@ def observe_one(item, cmds, timeout, vals):
     return res
 
 
-def block_for(row, line):
+def block_for(row, line, builds):
+    side = next((k for k in ("after", "before") if line.get("build") and line.get("build") == builds.get(k)), None)
+    if side is None:
+        return None
     if "expect" in row:
         return row["expect"]
-    side = line.get("expect")
-    if side in ("before", "after"):
-        return row.get(f"expect_{side}")
-    return None
+    if line.get("expect") != side:
+        return None
+    return row.get(f"expect_{side}")
 
 
 def main(argv):
@@ -128,7 +130,7 @@ def main(argv):
         line = last.get(sid)
         if line is None or line.get("verdict") not in ("PASS", "FAIL"):
             continue
-        b = block_for(row, line)
+        b = block_for(row, line, doc.get("builds") or {})
         if b is None:
             unchosen.append((sid, line))
             continue

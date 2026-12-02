@@ -1,5 +1,5 @@
 {"id":"C-2-01","verdict":"FAIL","reason":"rule-count 「알림 룰 6」","build":"web:fs-abc1234","expect":"expect","ms":3900,"capture":"evidence/C-2-01/final.png","runner":"aside","at":"2026-12-02T10:10:00+09:00"}
-{"id":"C-2-01","verdict":"PASS","reason":"rule-count 「알림 룰 2」 · 행 2 · GET /alerts/rules 200","build":"web:fs-abc1234","expect":"expect","ms":4210,"capture":"evidence/C-2-01/final.png","runner":"aside","at":"2026-12-02T10:20:00+09:00"}
+{"id":"C-2-01","verdict":"PASS","reason":"rule-count 「알림 룰 2」 · 행 2 · GET /alerts/rules 200","build":"web:fs-abc1234","expect":"expect","ms":4210,"capture":"evidence/C-2-01/final.png","runner":"aside","at":"2026-12-02T10:20:00+09:00","visible":{"rule-count「알림 룰 2」":1,"row":2},"requests":[{"method":"GET","path":"/api/v1/alerts/rules","status":200,"ms":84,"body":"evidence/C-2-01/req-1.json"}]}
 {"id":"BUG-C-01","verdict":"FAIL","reason":"새로 읽은 뒤 retention-days 「7」 | 저장 요청 없음","build":"web:fs-abc1234","expect":"after","ms":6120,"capture":"evidence/BUG-C-01/final.png","runner":"aside","at":"2026-12-02T10:21:00+09:00"}
 {"id":"C-4-01","verdict":"N/A","reason":"이 판에 역할 화면이 닫혀 있다(FABRIX_FEATURES)","build":"web:fs-abc1234","ms":800,"runner":"llm","at":"2026-12-02T10:22:00+09:00"}
 {"id":"SOAK-alerts","verdict":"NOT_RUN","reason":"진척 없음 · 배치 2회 연속","runner":"batch-loop","at":"2026-12-02T10:30:00+09:00"}

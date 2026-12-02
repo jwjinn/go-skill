@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# e2e/validate.py · e2e/render.py 시험. 대조군 픽스처는 skills/start/e2e/fixtures/bad-<규칙>-*.json(파일 이름의 숫자가 기대 규칙).
+# 대조군 픽스처 이름 bad-<규칙>-*.json 의 숫자가 기대 규칙이다.
 SELF=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 E="$SELF/../skills/start/e2e"
 F="$E/fixtures"
@@ -90,6 +90,41 @@ grep -q '^PASS 1 · FAIL 1 · N/A 1 · NOT_RUN 1 · 미실행 1 · 합계 5' "$D
 tail -r "$F/render.results.jsonl" 2>/dev/null > "$D/rev.jsonl" || tac "$F/render.results.jsonl" > "$D/rev.jsonl"
 "$PY" "$E/render.py" results "$F/render.json" "$D/rev.jsonl" | grep -q '^| C-2-01 | FAIL |' \
   && ok "대조군: 줄 순서를 뒤집으면 C-2-01 이 FAIL(마지막 줄이 정본)" || no "마지막 줄 규칙을 시험이 못 본다"
+
+echo "=== 렌더 — 머지 관문이 세는 방식"
+"$PY" - "$F/render.json" "$D/g.jsonl" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+after, before = d["builds"]["after"], d["builds"]["before"]
+L = [
+    {"id": "C-2-01", "verdict": "PASS", "reason": "기준선", "build": before, "expect": ""},
+    {"id": "C-2-DENY-viewer", "verdict": "PASS", "reason": "근거 없음", "build": after},
+    {"id": "BUG-C-01", "verdict": "PASS", "reason": "관찰 없음", "build": after, "expect": "after", "visible": {"retention-days": 1}},
+    {"id": "C-4-01", "verdict": "N/A", "reason": "닫힘", "build": after},
+    {"id": "SOAK-alerts", "verdict": "PASS", "reason": "r", "build": after, "visible": {"row": 3}},
+]
+open(sys.argv[2], "w", encoding="utf-8").write("\n".join(json.dumps(x, ensure_ascii=False) for x in L))
+PY
+o=$("$PY" "$E/render.py" results "$F/render.json" "$D/g.jsonl")
+printf '%s\n' "$o" | grep -q '^PASS 1 · FAIL 2 · N/A 1 · NOT_RUN 0 · 미실행 1 · 합계 5' \
+  && ok "수정 전 판 결과는 미실행 · 근거 없는 PASS(visible · observe 빠짐)는 FAIL" || no "관문 요약: $(printf '%s\n' "$o" | sed -n 5p)"
+printf '%s\n' "$o" | grep -q '| C-2-DENY-viewer | FAIL | 근거 빠진 PASS' && ok "visible 기록 없는 거절 줄 PASS 도 FAIL" || no "C-2-DENY-viewer 판정"
+o=$("$PY" "$E/render.py" results "$F/render.json" "$D/g.jsonl" --build before)
+printf '%s\n' "$o" | grep -q '| C-2-01 | FAIL | 근거 빠진 PASS' && ok "--build before 는 기준선 결과를 센다(근거도 본다)" || no "--build before: $(printf '%s\n' "$o" | grep C-2-01)"
+"$PY" - "$F/render.json" "$D/c.json" "$D/c.jsonl" <<'PY'
+import copy, json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+r = copy.deepcopy(d["scenarios"][3]); r["id"] = "CTRL-viewer"; r2 = copy.deepcopy(r); r2["id"] = "CTRL-admin"
+d["scenarios"] = [r, r2]
+json.dump(d, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)
+a = d["builds"]["after"]
+open(sys.argv[3], "w", encoding="utf-8").write(
+    json.dumps({"id": "CTRL-viewer", "verdict": "FAIL", "reason": "일부러 틀린 기대", "build": a}) + "\n" +
+    json.dumps({"id": "CTRL-admin", "verdict": "N/A", "reason": "x", "build": a}))
+PY
+o=$("$PY" "$E/render.py" results "$D/c.json" "$D/c.jsonl")
+printf '%s\n' "$o" | grep -q '^PASS 0 · FAIL 1 · N/A 0 · NOT_RUN 0 · 미실행 0 · 합계 2 · 대조군 FAIL 1(정상) · 대조군 FAIL 아님 1' \
+  && ok "대조군 FAIL 은 FAIL 로 세지 않고, FAIL 하지 않은 대조군은 FAIL 로 센다" || no "대조군 요약: $(printf '%s\n' "$o" | sed -n 5p)"
 
 echo "pass=$pass fail=$fail"
 rm -rf "$D"

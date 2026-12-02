@@ -131,21 +131,26 @@ async function guard(l) {
   await l.waitFor({state: 'attached', timeout: cfg.actMs});
   const [own, ctx] = await l.evaluate(e => {
     const c = e.closest('[role=row],tr,li,[role=dialog],dialog,form');
-    return [[e.innerText, e.getAttribute('aria-label'), e.getAttribute('title'), e.value].filter(Boolean).join(' '), (c ? c.innerText : '') + ' ' + location.href];
+    return [[e.innerText, e.getAttribute('aria-label'), e.getAttribute('title'), e.value].filter(Boolean).join(' '), c ? c.innerText : ''];
   });
   if (WRITE_RE.test(own) && !writeAllowed(own + ' ' + ctx, cfg.writeTargets)) throw new Error('WRITE_UNDECLARED ' + own.slice(0, 80));
 }
 async function choose(l, value) {
   const [tag, role] = await l.evaluate(e => [e.tagName, e.getAttribute('role')]);
   if (tag === 'SELECT') {
+    if (WRITE_RE.test(value) && !writeAllowed(value, cfg.writeTargets)) throw new Error('WRITE_UNDECLARED ' + value.slice(0, 80));
     try { await l.selectOption({label: value}, {timeout: cfg.actMs}); } catch { await l.selectOption(value, {timeout: cfg.actMs}); }
     return;
   }
   if (role === 'combobox' || role === 'listbox') {
     if (role === 'combobox') await l.click({timeout: cfg.actMs});
-    return P.getByRole('option', {name: value, exact: true}).first().click({timeout: cfg.actMs});
+    const o = P.getByRole('option', {name: value, exact: true}).first();
+    await guard(o);
+    return o.click({timeout: cfg.actMs});
   }
-  return l.getByText(value, {exact: true}).first().click({timeout: cfg.actMs});
+  const o = l.getByText(value, {exact: true}).first();
+  await guard(o);
+  return o.click({timeout: cfg.actMs});
 }
 async function go(path) {
   await takeNet();
@@ -297,10 +302,10 @@ def write_undeclared(scn):
     if scn.get('write_targets'):
         return None
     for s in scn.get('steps', []):
-        if s.get('do') == 'click':
-            for v in target_values(s.get('target')):
-                if WRITE_RE.search(v):
-                    return v
+        vals = target_values(s.get('target')) if s.get('do') == 'click' else [str(s.get('value', ''))] if s.get('do') == 'select' else []
+        for v in vals:
+            if WRITE_RE.search(v):
+                return v
     return None
 
 
@@ -319,9 +324,17 @@ def row_cfg(scn, block, opts):
         'whoami': opts.get('whoami'), 'account': opts.get('account'),
         'settleMs': opts['settle_ms'], 'actMs': opts['act_ms'], 'waitMs': opts['wait_ms'], 'navMs': opts['nav_ms'],
     }
-    if any('secret' in s for s in scn['steps']):
-        cfg['passwordUrl'] = opts.get('password_url', 'http://127.0.0.1:0/-')
+    add_secret(cfg, scn['steps'], opts)
     return cfg
+
+
+def add_secret(cfg, steps, opts):
+    names = {str(s['secret']) for s in steps if 'secret' in s}
+    if len(names) > 1:
+        raise ValueError('한 줄에 비밀 계정이 둘 이상이다: ' + ', '.join(sorted(names)))
+    if names:
+        cfg['passwordUrl'] = opts.get('password_url', 'http://127.0.0.1:0/-')
+        cfg['secretAccount'] = names.pop()
 
 
 def fill_account(steps, account):
@@ -338,8 +351,7 @@ def session_cfg(kind, steps, opts):
         'settleMs': opts['settle_ms'], 'actMs': opts['act_ms'], 'waitMs': opts['wait_ms'], 'navMs': opts['nav_ms'],
         'loginMs': opts['login_ms'],
     }
-    if any('secret' in s for s in steps):
-        cfg['passwordUrl'] = opts.get('password_url', 'http://127.0.0.1:0/-')
+    add_secret(cfg, steps, opts)
     return cfg
 
 
@@ -414,8 +426,7 @@ class Runner:
     def run_script(self, cfg, ev_dir, log_name):
         broker = None
         if 'passwordUrl' in cfg:
-            account = cfg['account']
-            broker = Broker(self.secret_for(account))
+            broker = Broker(self.secret_for(cfg.get('secretAccount') or cfg['account']))
             cfg = dict(cfg, passwordUrl=broker.url)
         tmp = Path(tempfile.mkdtemp(prefix='aside-run-'))
         script = tmp / 'run.js'
@@ -471,7 +482,7 @@ class Runner:
             elif 'passwordUrl' in cfg and name.startswith('final.'):
                 log.append('비밀을 입력한 줄이라 캡처를 버림: ' + name)
             else:
-                (ev_dir / name).write_bytes(data)
+                self.write_clean(ev_dir / name, data)
         text = re.sub(r'(https?://[^\s?]+)\?[^\s"\]]*', r'\1?[redacted]', self.scrub_text('\n'.join(log) + '\n'))
         (ev_dir / log_name).write_text(text, encoding='utf-8')
         return result, ms, timed_out
@@ -507,6 +518,21 @@ class Runner:
             self.run_script(session_cfg('logout', fill_account(steps, account), dict(self.opts, account=account)),
                             self.out / 'logs', 'logout-%s-%d.log' % (account, int(time.time())))
 
+    def write_clean(self, path, data):
+        forms = [f.encode() for s in self.secrets for f in secret_forms(s)]
+        if not any(x in data for x in forms):
+            path.write_bytes(data)
+            return
+        try:
+            path.write_text(self.scrub_text(data.decode('utf-8')), encoding='utf-8')
+            action = 'redacted'
+        except UnicodeDecodeError:
+            path = path.with_name(path.name + '.withheld')
+            path.write_text('비밀이 든 바이너리라 버림\n', encoding='utf-8')
+            action = 'withheld'
+        with (self.out / 'redactions.tsv').open('a', encoding='utf-8') as w:
+            w.write('%s\t%s\n' % (path.relative_to(self.out), action))
+
     def scrub_dir(self):
         hits = []
         forms = [f.encode() for s in self.secrets for f in secret_forms(s)]
@@ -534,8 +560,8 @@ def judge(scn, block, res, ev_dir):
     items = block_items(block)
     if not items and not block.get('requests') and not block.get('observe'):
         fails.append('기대 블록이 비었다')
-    if block.get('absent') and not block.get('visible'):
-        fails.append('visible 없이 absent 만 있다 — 화면이 떴다는 근거가 없다')
+    if items and not any(kind == 'visible' and it.get('count', it.get('min', 1)) > 0 for kind, it in items):
+        fails.append('1 개 이상 보여야 할 visible 이 없다(absent · count 0 만) — 화면이 떴다는 근거가 없다')
     err = res.get('err')
     if err:
         msg = err.get('msg', '')
@@ -580,13 +606,13 @@ def judge(scn, block, res, ev_dir):
                 if want_m != 'GET':
                     continue
                 rf = refetch.get(e['url'])
-                if not rf or rf.get('status') != r['status']:
+                if not rf or rf.get('status') != r.get('status'):
                     why = 'GET 재확인 %s' % (rf or {}).get('status')
                     continue
                 body = rf.get('body')
             elif e['method'].upper() != want_m:
                 continue
-            if e['status'] != r['status']:
+            if e['status'] != r.get('status'):
                 why = '상태 %s' % e['status']
                 continue
             missing = []
@@ -622,12 +648,19 @@ def run_probe(doc):
     return p.stdout
 
 
+def global_cmd(cmd, path):
+    try:
+        p = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        return None
+    path.write_text(p.stdout, encoding='utf-8')
+    return p.stdout if p.returncode == 0 else None
+
+
 def build_of(doc, probe):
     builds = doc.get('builds') or {}
-    for key in ('after', 'before'):
-        if builds.get(key) and builds[key] in probe:
-            return key
-    return None
+    hit = [k for k in ('after', 'before') if builds.get(k) and builds[k] in probe]
+    return hit[0] if len(hit) == 1 else None
 
 
 def load_doc(args):
@@ -653,6 +686,7 @@ def main():
     ap.add_argument('--secret-cmd', help='계정 비밀번호를 표준 출력으로 내는 명령({account} 자리 바꿈)')
     ap.add_argument('--account', action='append', default=[], help='role=계정(기본은 accounts[role][0])')
     ap.add_argument('--profile')
+    ap.add_argument('--global-ok', action='store_true', help='global 줄을 돈다 — 줄마다 read → 실행 → restore → read 대조')
     ap.add_argument('--row-timeout', type=float, default=115)
     ap.add_argument('--settle-ms', type=int, default=6000)
     ap.add_argument('--act-ms', type=int, default=5000)
@@ -679,6 +713,12 @@ def main():
     unknown = [i for i in ids if i not in by_id]
     if unknown:
         die('scenarios.json 에 없는 id: ' + ', '.join(unknown))
+    unsafe = [i for i in ids if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', i)]
+    if unsafe:
+        die('증적 폴더 이름으로 쓸 수 없는 id: ' + ', '.join(unsafe))
+    glob = [i for i in ids if by_id[i].get('global')]
+    if glob and not args.global_ok:
+        die('전역 줄은 --global-ok 로만 돈다(다른 갈래가 모두 끝난 뒤 한 갈래에서): ' + ', '.join(glob))
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     lock_path = Path(tempfile.gettempdir()) / ('aside-run-%s.lock' % re.sub(r'[^A-Za-z0-9_-]', '_', args.profile or 'incognito'))
@@ -691,7 +731,7 @@ def main():
     probe0 = run_probe(doc)
     build_key = build_of(doc, probe0)
     if build_key is None:
-        die('build_probe 출력에 builds.after · builds.before 어느 것도 없다 — 판이 다르다')
+        die('build_probe 출력에 builds.after · builds.before 중 하나만 있어야 한다(없음 · 둘 다 = 판이 다르거나 롤아웃 중)')
     build = doc['builds'][build_key]
     rows = [by_id[i] for i in ids]
     llm = [s['id'] for s in rows if s.get('runner') == 'llm']
@@ -704,6 +744,9 @@ def main():
             groups.setdefault(s['role'], []).append(s)
 
     runner = Runner(args, doc, out)
+    if runner.login:
+        for role in groups:
+            runner.secret_for(picked.get(role) or (doc.get('accounts', {}).get(role) or [None])[0])
     rc, total = 0, {'PASS': 0, 'FAIL': 0}
     try:
         for role, group in groups.items():
@@ -722,8 +765,23 @@ def main():
                                   'build': build, 'expect': kind, 'visible': {}, 'dom': {}, 'requests': [], 'observe': [],
                                   'ms': 0, 'capture': None, 'runner': 'aside', 'at': now()})
                     continue
+                try:
+                    cfg = row_cfg(scn, block, opts)
+                except ValueError as e:
+                    lines.append({'id': scn['id'], 'verdict': 'FAIL', 'reason': str(e), 'build': build, 'expect': kind,
+                                  'visible': {}, 'dom': {}, 'requests': [], 'observe': [], 'ms': 0, 'capture': None,
+                                  'runner': 'aside', 'at': now()})
+                    continue
+                g = scn.get('global')
+                if g:
+                    before = global_cmd(g['read'], ev_dir / 'global-before.txt')
+                    if before is None:
+                        lines.append({'id': scn['id'], 'verdict': 'FAIL', 'reason': '전역 값 읽기 실패 · 실행하지 않음', 'build': build,
+                                      'expect': kind, 'visible': {}, 'dom': {}, 'requests': [], 'observe': [], 'ms': 0,
+                                      'capture': None, 'runner': 'aside', 'at': now()})
+                        continue
                 while True:
-                    res, ms, timed_out = runner.run_script(row_cfg(scn, block, opts), ev_dir, 'repl.log')
+                    res, ms, timed_out = runner.run_script(cfg, ev_dir, 'repl.log')
                     auth = (res or {}).get('auth')
                     lost = auth is not None and not auth.get('match') and auth.get('status') in (200, 401, 403)
                     if not lost:
@@ -746,6 +804,11 @@ def main():
                         runner.opts.get('whoami'), res['auth'].get('status')), {}, {}, []
                 else:
                     verdict, reason, vis, dom, reqs = judge(scn, block, res, ev_dir)
+                if g:
+                    restored = global_cmd(g['restore'], ev_dir / 'global-restore.txt') is not None
+                    after = global_cmd(g['read'], ev_dir / 'global-after.txt')
+                    if not restored or after != before:
+                        verdict, reason = 'FAIL', '전역 값 복구 대조 실패(%s) · ' % ('restore 실패' if not restored else '되읽은 값이 다름') + reason
                 cap = 'evidence/%s/final.png' % scn['id'] if (ev_dir / 'final.png').exists() else None
                 (ev_dir / 'net.json').write_text(runner.scrub_text(json.dumps((res or {}).get('net', []), ensure_ascii=False, indent=1)), encoding='utf-8')
                 lines.append({'id': scn['id'], 'verdict': verdict, 'reason': runner.scrub_text(reason), 'build': build, 'expect': kind,

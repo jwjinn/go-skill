@@ -43,6 +43,7 @@ rows = [
     row("N-01", [("sql", "slow", "n", "n")]),
     row("S-03", [("sql", "leakjson", "q", "q")]),
     row("S-04", [("sql", "leakurl", "q", "q")]),
+    row("S-05", [("sql", "leak", "q", "q:***")]),
 ]
 rows[3]["expect"]["observe"][0]["expect"] = "x"
 fix = copy.deepcopy(base); fix["id"] = "B-01"
@@ -51,14 +52,18 @@ fix["expect_after"] = {"observe": [{"kind": "sql", "via": "slow", "query": "afte
 rows.append(fix)
 nox = copy.deepcopy(fix); nox["id"] = "B-02"
 rows.append(nox)
+mis = copy.deepcopy(fix); mis["id"] = "B-03"
+rows.append(mis)
 doc["scenarios"] = rows
 json.dump(doc, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)
 with open(sys.argv[3], "w", encoding="utf-8") as f:
     for r in rows:
         v = "N/A" if r["id"] == "N-01" else "PASS"
-        line = {"id": r["id"], "verdict": v, "reason": "화면 통과", "expect": "after", "ms": 100}
+        line = {"id": r["id"], "verdict": v, "reason": "화면 통과", "build": doc["builds"]["after"], "expect": "after", "ms": 100}
         if r["id"] == "B-02":
             del line["expect"]
+        if r["id"] == "B-03":
+            line["expect"] = "before"
         f.write(("\n" if f.tell() else "") + json.dumps(line, ensure_ascii=False))
 PY
 echo no > "$D/flag"
@@ -95,6 +100,8 @@ case "$(last T-01 'o["verdict"], o["observe"][0]["ok"], o["observe"][0]["reason"
 case "$(last R-01 'o["verdict"], o["observe"][0]["reason"]')" in *FAIL*"rc=3"*) ok "R-01 rc≠0 → FAIL" ;; *) no "R-01: $(last R-01 'o')" ;; esac
 [ "$(last B-01 'o["verdict"], o["observe"][0]["out"]')" = "('PASS', 'after-ok')" ] && ok "B-01 결과 줄의 expect=after 로 expect_after 를 고른다" || no "B-01: $(last B-01 'o')"
 "$PY" -c 'import json,sys; [json.loads(l) for l in open(sys.argv[1], encoding="utf-8")]' "$D/res.jsonl" && ok "줄바꿈 없이 끝난 결과 파일에 덧붙여도 모든 줄이 JSON" || no "덧붙인 줄이 앞 줄과 붙었다"
+case "$(last B-03 'o["verdict"], o["reason"]')" in *FAIL*"기대 블록을 고르지 못했다"*) ok "B-03 수정 후 판인데 expect before 로 적은 줄은 관찰을 고르지 않고 FAIL" ;; *) no "B-03: $(last B-03 'o')" ;; esac
+case "$(last S-05 'o["verdict"]')" in *FAIL*) ok "S-05 가린 표식(***)을 기대로 써도 원문이 나오면 FAIL(가리기 전 출력과 비교)" ;; *) no "S-05: $(last S-05 'o')" ;; esac
 case "$(last B-02 'o["verdict"], o["reason"]')" in *FAIL*"기대 블록을 고르지 못했다"*) ok "B-02 결과 줄에 expect 가 없으면 관찰을 건너뛰지 않고 FAIL" ;; *) no "B-02: $(last B-02 'o')" ;; esac
 [ "$(last N-01 '"observe" in o')" = False ] && ok "N/A 줄은 관찰하지 않는다" || no "N-01 을 관찰했다"
 [ "$(last P-01 'o["pre_observe"]["verdict"], o["ms"]')" = "('PASS', 100)" ] && ok "새 줄은 원래 줄을 복사한다(pre_observe · ms 유지)" || no "P-01 복사: $(last P-01 'o')"
