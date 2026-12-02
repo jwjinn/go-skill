@@ -10,7 +10,7 @@
   "name_rules": {
     "prefix": "e2e-full-",
     "patterns": {
-      "role": "^fabrix-[a-z]{1,20}$"
+      "role": "^example-[a-z]{1,20}$"
     }
   },
   "accounts": {
@@ -89,14 +89,14 @@
         ]
       },
       "global": {
-        "read": "fabrixctl role get fabrix-e2efull",
-        "restore": "fabrixctl role delete fabrix-e2efull"
+        "read": "examplectl role get example-e2efull",
+        "restore": "examplectl role delete example-e2efull"
       },
       "fixtures": [],
       "write_targets": [
         {
           "kind": "role",
-          "name": "fabrix-e2efull"
+          "name": "example-e2efull"
         }
       ]
     }
