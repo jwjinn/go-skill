@@ -1,0 +1,102 @@
+{
+  "format": 1,
+  "plan": "20261202-example",
+  "environment": "QA 관제판 https://qa.example:32154",
+  "build_probe": "kubectl -n app get deploy web -o jsonpath='{.spec.template.spec.containers[0].image}'",
+  "builds": { "before": "web:v1.21.0", "after": "web:fs-abc1234" },
+  "name_rules": { "prefix": "e2e-full-", "patterns": { "role": "^fabrix-[a-z]{1,20}$" } },
+  "accounts": { "admin": ["genos.admin"], "operator": ["genos.multi", "genos.multi2"], "viewer": ["rest.staff"] },
+  "observe_commands": { "pg": "kubectl -n app exec deploy/pg -- psql -At -c", "api": "curl -sS -H \"Authorization: Bearer $E2E_TOKEN\"" },
+  "scenarios": [
+    {
+      "id": "C-2-01",
+      "feature": "C-2 알림 룰 목록",
+      "role": "operator",
+      "path": "/alerts?tab=rules",
+      "runner": "aside",
+      "steps": [
+        { "do": "open", "path": "/alerts?tab=rules" },
+        { "do": "fill", "target": { "label": "이름 검색" }, "value": "cpu" },
+        { "do": "expect" }
+      ],
+      "expect": {
+        "visible": [ { "testid": "rule-count", "text": "알림 룰 2" }, { "role": "row", "count": 2 } ],
+        "requests": [ { "method": "GET", "path": "/api/v1/alerts/rules", "status": 200, "fields": ["rules"] } ]
+      },
+      "global": null,
+      "fixtures": ["e2e-full-cpu-a", "e2e-full-cpu-b"],
+      "write_targets": []
+    },
+    {
+      "id": "C-2-DENY-viewer",
+      "feature": "C-2 알림 룰 목록",
+      "role": "viewer",
+      "path": "/alerts?tab=rules",
+      "runner": "aside",
+      "steps": [
+        { "do": "open", "path": "/alerts?tab=rules" },
+        { "do": "wait", "target": { "role": "heading", "name": "알림" } },
+        { "do": "expect" }
+      ],
+      "expect": {
+        "absent": [ { "role": "button", "name": "새 룰" } ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
+    },
+    {
+      "id": "BUG-C-01",
+      "feature": "C-3 보존 기간",
+      "role": "admin",
+      "path": "/settings/retention",
+      "runner": "aside",
+      "steps": [
+        { "do": "open", "path": "/settings/retention" },
+        { "do": "select", "target": { "testid": "retention-days" }, "value": "30" },
+        { "do": "click", "target": { "role": "button", "name": "저장" } },
+        { "do": "reload" },
+        { "do": "expect" }
+      ],
+      "expect_before": {
+        "visible": [ { "testid": "retention-days", "text": "7" } ]
+      },
+      "expect_after": {
+        "visible": [ { "testid": "retention-days", "text": "30" } ],
+        "observe": [ { "kind": "http", "via": "api", "url": "https://qa.example:32154/api/v1/settings/retention", "expect": "\"days\":30" } ]
+      },
+      "global": { "read": "curl -sS https://qa.example:32154/api/v1/settings/retention", "restore": "curl -sS -X POST https://qa.example:32154/api/v1/settings/retention -d '{\"days\":7}'" },
+      "fixtures": [],
+      "write_targets": ["retention"]
+    },
+    {
+      "id": "C-4-01",
+      "feature": "C-4 역할 만들기",
+      "role": "admin",
+      "path": "/iam/roles",
+      "runner": "llm",
+      "why": "권한 행렬 칸 수가 판마다 달라 조작 낱말로 칸을 고정할 수 없다",
+      "expect": {
+        "visible": [ { "text": "fabrix-efull", "min": 1 } ],
+        "observe": [ { "kind": "sql", "via": "pg", "query": "select name from role where name = 'fabrix-efull'", "expect": "fabrix-efull" } ]
+      },
+      "global": { "read": "fabrixctl role get fabrix-efull", "restore": "fabrixctl role delete fabrix-efull" },
+      "fixtures": [],
+      "write_targets": [ { "kind": "role", "name": "fabrix-efull" } ]
+    },
+    {
+      "id": "SOAK-alerts",
+      "feature": "C-2 알림 룰 목록",
+      "role": "operator",
+      "path": "/alerts",
+      "runner": "llm",
+      "why": "오래 띄우기 · 아무 데나 누르기 · 창 크기 바꾸기는 조작 낱말이 없다",
+      "expect": {
+        "visible": [ { "role": "row", "min": 1 } ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
+    }
+  ]
+}
