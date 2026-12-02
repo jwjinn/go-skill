@@ -146,6 +146,10 @@ def check_block(sid, label, b, doc):
             err(sid, 1, f"{w}: kind 는 sql · http · file 중 하나다(지금 {kind!r})")
         elif not text(o.get(OBSERVE_ARG[kind])):
             err(sid, 1, f"{w}: kind {kind} 는 {OBSERVE_ARG[kind]} 가 있어야 한다")
+        else:
+            other = sorted(set(OBSERVE_ARG.values()) - {OBSERVE_ARG[kind]} & set(o))
+            if other:
+                err(sid, 1, f"{w}: kind {kind} 는 {OBSERVE_ARG[kind]} 만 둔다({other} 를 지운다)")
         if o.get("via") not in cmds:
             err(sid, 1, f"{w}: via {o.get('via')!r} 가 observe_commands 에 없다")
         if not text(o.get("expect")):

@@ -7,7 +7,7 @@
 결과 줄이 있는 id(마지막 줄이 PASS · FAIL)의 observe 항목을 스레드로 함께 돌린다. 명령은
 `observe_commands[via]` 앞부분 + 따옴표 친 query · url · path 이다. 그 줄을 복사해 observe 를 바꾼 새 줄을 덧붙인다
 (마지막 줄이 정본). 관찰이 하나라도 실패하면 verdict 는 FAIL 이다. 관찰 전 판정은 pre_observe 에 남겨 다시 돌릴 때 기준으로 쓴다.
-기대 블록은 그 줄의 expect 칸(before · after)으로 고른다.
+기대 블록은 그 줄의 expect 칸(before · after)으로 고르고, 고르지 못하면 그 줄을 FAIL 로 덧붙인다.
 비밀은 환경 변수로만 받는다. 앞부분이 참조하는 $NAME · ${NAME} 와 --mask-env 값은 out · err 에서 *** 로 가린다.
 rc 0 관찰 모두 통과 · 1 실패 있음 · 2 인자.
 """
@@ -36,7 +36,8 @@ def secrets(prefixes, extra):
     for n in names:
         v = os.environ.get(n)
         if v:
-            vals |= {v, urllib.parse.quote(v, safe=""), urllib.parse.quote_plus(v)}
+            vals |= {v, urllib.parse.quote(v, safe=""), urllib.parse.quote_plus(v),
+                     json.dumps(v)[1:-1], json.dumps(v, ensure_ascii=False)[1:-1]}
     return sorted(vals, key=len, reverse=True)
 
 
@@ -119,7 +120,7 @@ def main(argv):
             if isinstance(o, dict) and isinstance(o.get("id"), str):
                 last[o["id"]] = o
 
-    jobs = []
+    jobs, unchosen = [], []
     for row in doc.get("scenarios", []):
         sid = row.get("id")
         if want and sid not in want:
@@ -129,7 +130,7 @@ def main(argv):
             continue
         b = block_for(row, line)
         if b is None:
-            print(f"{sid}: 결과 줄에 expect(before · after)가 없어 기대 블록을 고르지 못했다", file=sys.stderr)
+            unchosen.append((sid, line))
             continue
         items = b.get("observe") or []
         if items:
@@ -142,7 +143,22 @@ def main(argv):
 
     at = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
     failed = 0
+    with open(a.results, "rb") as f:
+        cut = f.seek(0, os.SEEK_END) > 0
+        if cut:
+            f.seek(-1, os.SEEK_END)
+            cut = f.read(1) != b"\n"
     with open(a.results, "a", encoding="utf-8") as f:
+        if cut:
+            f.write("\n")
+        for sid, line in unchosen:
+            new = dict(line)
+            pre = new.setdefault("pre_observe", {"verdict": line.get("verdict"), "reason": line.get("reason")})
+            new.update(at=at, verdict="FAIL", reason="끝 관찰 못 함: 결과 줄의 expect 가 before · after 가 아니라 기대 블록을 고르지 못했다")
+            new.pop("observe", None)
+            failed += 1
+            f.write(json.dumps(new, ensure_ascii=False) + "\n")
+            print(f"{sid}: FAIL · 기대 블록을 고르지 못했다")
         for sid, line, items in jobs:
             obs = [done[(sid, i)] for i in range(len(items))]
             new = dict(line)

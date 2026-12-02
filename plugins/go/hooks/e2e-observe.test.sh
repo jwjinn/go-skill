@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# e2e/observe.py 시험. 가짜 관찰 명령(sleep · printf · exit)만 쓴다.
 SELF=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 O="$SELF/../skills/start/e2e/observe.py"
 F="$SELF/../skills/start/e2e/fixtures"
@@ -8,7 +7,7 @@ D=$(mktemp -d)
 pass=0; fail=0
 ok() { echo "  ok   $1"; pass=$((pass+1)); }
 no() { echo "  FAIL $1"; fail=$((fail+1)); }
-export E2E_OBS_SECRET='s3cr3t/v@lue'
+export E2E_OBS_SECRET='s3cr3t/v@l"ue'
 
 "$PY" - "$F/valid.json" "$D/sc.json" "$D/res.jsonl" "$D/flag" <<'PY'
 import copy, json, sys
@@ -21,6 +20,8 @@ doc["observe_commands"] = {
     "leak": "printf \"%s:$E2E_OBS_SECRET\\n\"",
     "leakerr": "echo \"${E2E_OBS_SECRET}\" >&2; false",
     "cat": "cat",
+    "leakjson": "T=\"$E2E_OBS_SECRET\" python3 -c 'import json,os,sys; print(json.dumps({\"t\": os.environ[\"T\"], \"q\": sys.argv[1]}))'",
+    "leakurl": "T=\"$E2E_OBS_SECRET\" python3 -c 'import os,sys,urllib.parse; print(urllib.parse.quote(os.environ[\"T\"], safe=\"\") + sys.argv[1])'",
 }
 def row(sid, obs, **kw):
     r = copy.deepcopy(base); r["id"] = sid
@@ -40,23 +41,29 @@ rows = [
     row("S-02", [("sql", "leakerr", "q", "q")]),
     row("F-01", [("file", "cat", sys.argv[4], "yes")]),
     row("N-01", [("sql", "slow", "n", "n")]),
+    row("S-03", [("sql", "leakjson", "q", "q")]),
+    row("S-04", [("sql", "leakurl", "q", "q")]),
 ]
 rows[3]["expect"]["observe"][0]["expect"] = "x"
 fix = copy.deepcopy(base); fix["id"] = "B-01"
 fix["expect_before"] = {"observe": [{"kind": "sql", "via": "slow", "query": "before", "expect": "nope"}]}
 fix["expect_after"] = {"observe": [{"kind": "sql", "via": "slow", "query": "after-ok", "expect": "after-ok"}]}
 rows.append(fix)
+nox = copy.deepcopy(fix); nox["id"] = "B-02"
+rows.append(nox)
 doc["scenarios"] = rows
 json.dump(doc, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)
 with open(sys.argv[3], "w", encoding="utf-8") as f:
     for r in rows:
         v = "N/A" if r["id"] == "N-01" else "PASS"
-        f.write(json.dumps({"id": r["id"], "verdict": v, "reason": "화면 통과", "expect": "after", "ms": 100}, ensure_ascii=False) + "\n")
+        line = {"id": r["id"], "verdict": v, "reason": "화면 통과", "expect": "after", "ms": 100}
+        if r["id"] == "B-02":
+            del line["expect"]
+        f.write(("\n" if f.tell() else "") + json.dumps(line, ensure_ascii=False))
 PY
 echo no > "$D/flag"
 "$PY" "$SELF/../skills/start/e2e/validate.py" "$D/sc.json" > "$D/val.out" && ok "시험 시나리오가 검사기를 통과한다" || no "검사기: $(cat "$D/val.out")"
 
-# last <id> <python 식> — 그 id 의 마지막 줄 o 에 대해 식을 평가해 출력
 last() {
   "$PY" - "$D/res.jsonl" "$1" "$2" <<'PY'
 import json, sys
@@ -87,6 +94,8 @@ case "$(last T-01 'o["verdict"], o["observe"][0]["ok"], o["observe"][0]["reason"
   *FAIL*False*"시간 초과 2초"*True*) ok "T-01 시간 초과 → FAIL · 2초에서 끊음(sleep 5 를 기다리지 않음)" ;; *) no "T-01: $(last T-01 'o')" ;; esac
 case "$(last R-01 'o["verdict"], o["observe"][0]["reason"]')" in *FAIL*"rc=3"*) ok "R-01 rc≠0 → FAIL" ;; *) no "R-01: $(last R-01 'o')" ;; esac
 [ "$(last B-01 'o["verdict"], o["observe"][0]["out"]')" = "('PASS', 'after-ok')" ] && ok "B-01 결과 줄의 expect=after 로 expect_after 를 고른다" || no "B-01: $(last B-01 'o')"
+"$PY" -c 'import json,sys; [json.loads(l) for l in open(sys.argv[1], encoding="utf-8")]' "$D/res.jsonl" && ok "줄바꿈 없이 끝난 결과 파일에 덧붙여도 모든 줄이 JSON" || no "덧붙인 줄이 앞 줄과 붙었다"
+case "$(last B-02 'o["verdict"], o["reason"]')" in *FAIL*"기대 블록을 고르지 못했다"*) ok "B-02 결과 줄에 expect 가 없으면 관찰을 건너뛰지 않고 FAIL" ;; *) no "B-02: $(last B-02 'o')" ;; esac
 [ "$(last N-01 '"observe" in o')" = False ] && ok "N/A 줄은 관찰하지 않는다" || no "N-01 을 관찰했다"
 [ "$(last P-01 'o["pre_observe"]["verdict"], o["ms"]')" = "('PASS', 100)" ] && ok "새 줄은 원래 줄을 복사한다(pre_observe · ms 유지)" || no "P-01 복사: $(last P-01 'o')"
 
@@ -95,7 +104,13 @@ raw=$(bash -c "printf \"%s:\$E2E_OBS_SECRET\\n\" q")
 case "$raw" in *"$E2E_OBS_SECRET"*) ok "대조군: 가리지 않으면 명령 출력에 비밀이 있다" ;; *) no "대조군 명령이 비밀을 안 냈다: $raw" ;; esac
 grep -qF "$E2E_OBS_SECRET" "$D/res.jsonl" "$D/run1.out" && no "결과 파일 · 출력에 비밀이 남았다" || ok "결과 파일 · 출력에 비밀 없음"
 enc=$("$PY" -c 'import os,urllib.parse; print(urllib.parse.quote(os.environ["E2E_OBS_SECRET"], safe=""))')
+jenc=$("$PY" -c 'import json,os; print(json.dumps(os.environ["E2E_OBS_SECRET"])[1:-1])')
+raw=$(T="$E2E_OBS_SECRET" python3 -c 'import json,os; print(json.dumps({"t": os.environ["T"]}))')$(T="$E2E_OBS_SECRET" python3 -c 'import os,urllib.parse; print(urllib.parse.quote(os.environ["T"], safe=""))')
+case "$raw" in *"$jenc"*"$enc"*) ok "대조군: 가짜 명령이 JSON 이스케이프 · URL 인코딩 비밀을 실제로 낸다" ;; *) no "대조군 명령 출력: $raw" ;; esac
 grep -qF "$enc" "$D/res.jsonl" && no "URL 인코딩 비밀이 남았다" || ok "URL 인코딩 비밀 없음"
+grep -qF "$jenc" "$D/res.jsonl" && no "JSON 이스케이프 비밀이 남았다" || ok "JSON 이스케이프 비밀 없음"
+[ "$(last S-03 'o["verdict"], "***" in o["observe"][0]["out"]')" = "('PASS', True)" ] && ok "S-03 JSON 출력의 비밀을 *** 로" || no "S-03: $(last S-03 'o')"
+[ "$(last S-04 'o["verdict"], o["observe"][0]["out"]')" = "('PASS', '***q')" ] && ok "S-04 URL 인코딩 비밀을 *** 로" || no "S-04: $(last S-04 'o')"
 [ "$(last S-01 'o["verdict"], o["observe"][0]["out"]')" = "('PASS', 'q:***')" ] && ok "S-01 stdout 의 비밀을 *** 로" || no "S-01: $(last S-01 'o')"
 [ "$(last S-02 'o["verdict"], o["observe"][0].get("err")')" = "('FAIL', '***')" ] && ok "S-02 stderr 의 비밀을 *** 로" || no "S-02: $(last S-02 'o')"
 

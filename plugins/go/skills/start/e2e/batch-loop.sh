@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# 바깥 루프. 정본: ../e2e-format.md. 결과 폴더의 results.jsonl 에 끝난 줄(PASS · FAIL · 사유 있는 N/A)이 없는 id 를
+# 바깥 루프. 정본: ../e2e-format.md. 결과 폴더의 results.jsonl 에 끝난 줄(지금 판의 build · 사유가 있는 PASS · FAIL · N/A)이 없는 id 를
 # N 개씩 실행기에 주고, 돌아온 뒤 그 배치에서 끝난 id 를 센다. 끝난 것이 없는 배치가 두 번 이어지면 남은 id 를 NOT_RUN 으로 적는다.
 #
 #   batch-loop.sh <scenarios.json> <실행기 명령> <결과 폴더> [--batch N] [--brief <지시서>]
 #   실행기 호출: <실행기 명령> <지시서> <id 목록 파일> <결과 폴더>
 #
-# rc 0 남은 id 없음 · 1 인자 · 판 확인 실패 · 2 진척 없음(NOT_RUN 적음) · 3 결과 폴더에 pause 가 있어 멈춤 · 4 판이 바뀌어 멈춤
+# 지금 판은 build_probe 출력에 builds.after(먼저) · builds.before 중 어느 것이 들어 있나로 정한다.
+# rc 0 남은 id 없음 · 1 인자 · 판 확인 실패(둘 다 없음 포함) · 2 진척 없음(NOT_RUN 적음) · 3 결과 폴더에 pause 가 있어 멈춤 · 4 판이 바뀌어 멈춤
 # pause 는 기다리지 않고 멈춘다. 지우고 같은 명령을 다시 돌리면 남은 id 부터 잇는다.
 set -u
 PY=${PYTHON:-python3}
@@ -25,9 +26,8 @@ case "$N" in ''|*[!0-9]*|0) usage ;; esac
 mkdir -p "$OUT" || exit 1
 RES="$OUT/results.jsonl"; touch "$RES"
 
-# pending — 시나리오 순서대로, 마지막 줄이 끝난 판정이 아닌 id
 pending() {
-  "$PY" - "$SC" "$RES" <<'PY'
+  "$PY" - "$SC" "$RES" "$BUILD" <<'PY'
 import json, sys
 ids = [r["id"] for r in json.load(open(sys.argv[1], encoding="utf-8"))["scenarios"]]
 last = {}
@@ -39,8 +39,9 @@ for line in open(sys.argv[2], encoding="utf-8"):
     if isinstance(o, dict) and isinstance(o.get("id"), str):
         last[o["id"]] = o
 def done(o):
-    v = o.get("verdict")
-    return v in ("PASS", "FAIL") or (v == "N/A" and isinstance(o.get("reason"), str) and o["reason"].strip())
+    r = o.get("reason")
+    return (o.get("verdict") in ("PASS", "FAIL", "N/A") and o.get("build") == sys.argv[3]
+            and isinstance(r, str) and r.strip() != "")
 for i in ids:
     if not (i in last and done(last[i])):
         print(i)
@@ -54,6 +55,16 @@ probe() {
 }
 
 B0=$(probe) || { echo "판 확인 실패: $B0" >&2; exit 1; }
+BUILD=$("$PY" - "$SC" "$B0" <<'PY'
+import json, sys
+b = json.load(open(sys.argv[1], encoding="utf-8"))["builds"]
+for k in ("after", "before"):
+    if b[k] in sys.argv[2]:
+        print(b[k]); break
+PY
+)
+[ -n "$BUILD" ] || { echo "판 확인 실패: build_probe 출력에 builds.before · builds.after 가 없다: $B0" >&2; exit 1; }
+echo "판 $BUILD"
 stall=0; round=0
 while :; do
   todo=$(pending) || exit 1
@@ -81,6 +92,7 @@ while :; do
   if [ "$got" -eq 0 ]; then stall=$((stall+1)); else stall=0; fi
   if [ "$stall" -ge 2 ]; then
     printf '%s\n' "$left" > "$OUT/not-run.ids"
+    [ -s "$RES" ] && [ -n "$(tail -c 1 "$RES")" ] && echo >> "$RES"
     "$PY" - "$RES" "$stall" "$OUT/not-run.ids" <<'PY'
 import datetime, json, sys
 at = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
@@ -90,6 +102,7 @@ with open(sys.argv[1], "a", encoding="utf-8") as f:
             f.write(json.dumps({"id": i, "verdict": "NOT_RUN", "reason": f"진척 없음 · 배치 {sys.argv[2]}회 연속",
                                 "runner": "batch-loop", "at": at}, ensure_ascii=False) + "\n")
 PY
+    [ $? -eq 0 ] || { echo "NOT_RUN 기록 실패" >&2; exit 1; }
     echo "진척 없음 · 배치 $stall 회 연속 · NOT_RUN $(printf '%s\n' "$left" | wc -l | tr -d ' ') 개"; exit 2
   fi
 done

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# e2e/batch-loop.sh 시험. 가짜 실행기와 가짜 build_probe 는 임시 디렉토리에만 만든다.
 SELF=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 L="$SELF/../skills/start/e2e/batch-loop.sh"
 F="$SELF/../skills/start/e2e/fixtures"
@@ -9,7 +8,6 @@ pass=0; fail=0
 ok() { echo "  ok   $1"; pass=$((pass+1)); }
 no() { echo "  FAIL $1"; fail=$((fail+1)); }
 
-# mksc <파일> <id 수> — valid.json 의 줄을 복제해 id 를 S-01.. 로, build_probe 를 $D/build.txt 읽기로
 mksc() {
   "$PYTHON" - "$F/valid.json" "$1" "$2" "$D/build.txt" <<'PY'
 import copy, json, sys
@@ -26,7 +24,7 @@ cat > "$D/half.sh" <<'SH'
 n=$(wc -l < "$2" | tr -d ' ')
 echo "$n $1" >> "$3/calls"
 head -n $(( (n + 1) / 2 )) "$2" | while IFS= read -r i; do
-  printf '{"id":"%s","verdict":"PASS","reason":"가짜 실행기"}\n' "$i" >> "$3/results.jsonl"
+  printf '{"id":"%s","verdict":"PASS","reason":"가짜 실행기","build":"web:fs-abc1234"}\n' "$i" >> "$3/results.jsonl"
 done
 [ -n "${AFTER:-}" ] && eval "$AFTER"
 exit 0
@@ -38,7 +36,12 @@ SH
 cat > "$D/junk.sh" <<'SH'
 echo x >> "$3/calls"
 while IFS= read -r i; do
-  printf '{"id":"%s","verdict":"OK"}\n{"id":"%s","verdict":"N/A"}\n{"id":"%s","verdict":"NOT_RUN","reason":"실행기가 적음"}\n{"id":"%s",\n' "$i" "$i" "$i" "$i" >> "$3/results.jsonl"
+  for l in '"verdict":"OK","reason":"r","build":"web:fs-abc1234"' '"verdict":"N/A","build":"web:fs-abc1234"' \
+           '"verdict":"NOT_RUN","reason":"실행기가 적음","build":"web:fs-abc1234"' '"verdict":"PASS"' \
+           '"verdict":"PASS","reason":"이전 판","build":"web:v1.21.0"' '"verdict":"PASS","reason":"","build":"web:fs-abc1234"'; do
+    printf '{"id":"%s",%s}\n' "$i" "$l" >> "$3/results.jsonl"
+  done
+  printf '{"id":"%s",\n' "$i" >> "$3/results.jsonl"
 done < "$2"
 SH
 echo "web:fs-abc1234" > "$D/build.txt"
@@ -66,13 +69,29 @@ o=$(bash "$L" "$D/b.json" "bash $D/none.sh" "$D/b"); rc=$?
 echo "=== (c) 형식에 맞지 않는 줄만 적는 실행기 → 진척으로 세지 않는다"
 mksc "$D/c.json" 4
 o=$(bash "$L" "$D/c.json" "bash $D/junk.sh" "$D/c" --batch 2); rc=$?
-[ "$rc" -eq 2 ] && ok "rc 2(OK 판정 · 사유 없는 N/A · 실행기가 쓴 NOT_RUN · 깨진 JSON 은 끝난 줄이 아니다)" || no "rc=$rc $o"
+[ "$rc" -eq 2 ] && ok "rc 2(OK 판정 · 사유 없는 N/A · 실행기가 쓴 NOT_RUN · build 없는 PASS · 이전 판 PASS · 사유 빈 PASS · 깨진 JSON 은 끝난 줄이 아니다)" || no "rc=$rc $o"
 [ "$(wc -l < "$D/c/calls" | tr -d ' ')" -eq 2 ] && ok "두 번 뒤 멈춤" || no "실행기 $(wc -l < "$D/c/calls") 번"
 
-sed 's/return v in ("PASS", "FAIL") or/return True or/' "$L" > "$D/sab.sh"
+sed 's/return (o.get("verdict") in/return True or (o.get("verdict") in/' "$L" > "$D/sab.sh"
 cmp -s "$L" "$D/sab.sh" && no "사보타주 치환이 안 됐다"
 o=$(bash "$D/sab.sh" "$D/c.json" "bash $D/junk.sh" "$D/c2" --batch 2); rc=$?
 [ "$rc" -eq 0 ] && ok "대조군: 끝난 줄 판정을 끄면 같은 실행기가 rc 0(위 시험이 그 판정을 지킨다)" || no "사보타주 판 rc=$rc"
+
+echo "=== (c2) 줄바꿈 없이 잘린 마지막 줄 뒤에도 NOT_RUN 을 모두 적는다"
+mksc "$D/c3.json" 3; mkdir -p "$D/c3"; printf '{"id":"S-01","verd' > "$D/c3/results.jsonl"
+o=$(bash "$L" "$D/c3.json" "bash $D/none.sh" "$D/c3"); rc=$?
+"$PYTHON" "$SELF/../skills/start/e2e/render.py" results "$D/c3.json" "$D/c3/results.jsonl" | grep -q '^PASS 0 · FAIL 0 · N/A 0 · NOT_RUN 3 · 미실행 0' \
+  && [ "$rc" -eq 2 ] && ok "rc 2 · NOT_RUN 3(잘린 줄과 붙지 않는다)" || no "rc=$rc $(tail -3 "$D/c3/results.jsonl")"
+
+echo "=== (f) 이전 판 결과는 재사용하지 않는다 · 판을 모르면 멈춘다"
+mksc "$D/f.json" 4; mkdir -p "$D/f"
+for i in S-01 S-02 S-03 S-04; do printf '{"id":"%s","verdict":"PASS","reason":"수정 전 기대","build":"web:v1.21.0","expect":"before"}\n' "$i" >> "$D/f/results.jsonl"; done
+o=$(bash "$L" "$D/f.json" "bash $D/half.sh" "$D/f" --batch 4); rc=$?
+[ "$rc" -eq 0 ] && [ "$(head -1 "$D/f/calls" | cut -d' ' -f1)" -eq 4 ] && ok "수정 전 판 PASS 4 개가 있어도 수정 후 판에서 4 개 모두 다시 준다" || no "rc=$rc calls=$(cat "$D/f/calls" 2>/dev/null) $o"
+echo "web:unknown" > "$D/build.txt"
+o=$(bash "$L" "$D/f.json" "bash $D/half.sh" "$D/g" 2>&1); rc=$?
+[ "$rc" -eq 1 ] && [ ! -e "$D/g/calls" ] && ok "build_probe 에 before · after 가 없으면 rc 1 · 실행기 0 번" || no "rc=$rc $o"
+echo "web:fs-abc1234" > "$D/build.txt"
 
 echo "=== (d) build_probe 출력이 중간에 바뀌면 멈춘다"
 mksc "$D/d.json" 6

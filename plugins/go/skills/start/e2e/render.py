@@ -68,7 +68,7 @@ def block(b):
         st = f" → {r['status']}" if "status" in r else ""
         parts["req"].append(f"{r.get('method')} {r.get('path')}{st}{f}")
     for o in b.get("observe", []):
-        arg = o.get("query") or o.get("url") or o.get("path")
+        arg = o.get({"sql": "query", "http": "url", "file": "path"}.get(o.get("kind"), ""))
         parts["obs"].append(f"{o.get('kind')}@{o.get('via')}: {code(arg)} ⊇ 「{o.get('expect')}」")
     return {k: "<br>".join(v) for k, v in parts.items()}
 
