@@ -15,9 +15,9 @@
 | `TAG` | `pre-tester-2026-09-15` | 세 레포 공통 |
 | `GO_REVIEW_HEAD` | `4de6fd2` | 로컬 `~/개발/go-review` · ⚠ **원격 없음**(실측 2026-09-15) |
 | `GO_SKILL_HEAD` | `8cb0066` | `~/개발/go-skill` · 원격 `jwjinn/go-skill` · 태그 push 완료 |
-| `FABRIX_HEAD` | `f9d262ae` | 워크트리 `go-스킬-로컬-모델-호출` · 로컬 태그만 |
+| `TARGET_REPO_HEAD` | `f9d262ae` | 워크트리 `go-스킬-로컬-모델-호출` · 로컬 태그만 |
 | `NEW_PATHS` | `~/.config/go-skill/` · `<프로젝트>/.claude/tester/` | 도입 전 **둘 다 없었다** ⇒ 삭제가 곧 원상 |
-| `FABRIX_CLAUDE_MD_GOREVIEW_MENTIONS` | 9 | P0-4 가 go-skill 로 갱신한다 |
+| `TARGET_REPO_CLAUDE_MD_GOREVIEW_MENTIONS` | 9 | P0-4 가 go-skill 로 갱신한다 |
 
 ⚠ `GO_REVIEW_HEAD` 의 원격이 없다는 것이 이 표에서 가장 중요한 줄이다. 도입 전에 심링크는
 **원격이 사라진 로컬 사본**을 가리키고 있었고, 그래서 그 상태로 되돌리는 것은 「안전한 과거」가

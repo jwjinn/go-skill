@@ -42,10 +42,10 @@ PY
   echo "$h"
 }
 
-H_COMPANY=$(mkhome company  sw_platform_ai08@maymust.com)
+H_COMPANY=$(mkhome company  company-user@example.com)
 H_PERSON=$(mkhome  person   jwjinn@gmail.com)
-H_LOOKALIKE=$(mkhome lookalike someone@evil-maymust.com)
-H_UPPER=$(mkhome upper   SW_Platform_AI08@MayMust.com)
+H_LOOKALIKE=$(mkhome lookalike someone@evil-example.com)
+H_UPPER=$(mkhome upper   Company-User@Example.com)
 H_APIKEY=$(mkhome apikey  - apikey)
 H_BROKEN=$(mkhome broken  - broken)
 H_NOEMAIL=$(mkhome noemail - noemail)
@@ -55,7 +55,7 @@ H_EMPTY="$W/empty"; mkdir -p "$H_EMPTY"
 want() {
   local n="$1" e="$2" m="$3" home="$4"; shift 4
   local out rc
-  out=$(env CODEX_HOME="$home" CLAUDE_REVIEW_CODEX_DOMAINS="maymust.com" \
+  out=$(env CODEX_HOME="$home" CLAUDE_REVIEW_CODEX_DOMAINS="example.com" \
             CLAUDE_REVIEW_CODEX_ACCOUNT_GATE="" CLAUDE_PROJECT_DIR="$W" "$@" \
             python3 "$ACCT" 2>&1); rc=$?
   if [ "$rc" != "$e" ]; then bad "$n → rc=$rc want=$e ($out)"; return; fi
@@ -66,10 +66,10 @@ want() {
 }
 
 echo "=== ⭐ ① 허용 계정만 연다 (fail-closed)"
-want "회사 계정은 통과한다"                  0 "maymust.com"        "$H_COMPANY"
+want "회사 계정은 통과한다"                  0 "example.com"        "$H_COMPANY"
 want "⛔ 개인 계정은 거부한다(이 스위트의 존재 이유)" 1 "jwjinn@gmail.com" "$H_PERSON"
-want "⚠ 유사 도메인은 거부한다(endswith 함정)" 1 "evil-maymust.com"  "$H_LOOKALIKE"
-want "대문자 표기도 같은 계정으로 본다"        0 "maymust.com"        "$H_UPPER"
+want "⚠ 유사 도메인은 거부한다(endswith 함정)" 1 "evil-example.com"  "$H_LOOKALIKE"
+want "대문자 표기도 같은 계정으로 본다"        0 "example.com"        "$H_UPPER"
 
 echo "=== ② 확인하지 못하면 닫는다 (모르는 것을 근거로 열지 않는다)"
 want "auth.json 이 없으면 거부"               1 "로그인 기록이 없다" "$H_EMPTY"
@@ -85,19 +85,19 @@ out=$(env CODEX_HOME="$H_PERSON" CLAUDE_REVIEW_CODEX_DOMAINS="" \
 
 mkdir -p "$W/.claude/review"
 cat > "$W/.claude/review/config.json" <<'JSON'
-{"preset": "P2", "codex_account_domains": ["maymust.com"]}
+{"preset": "P2", "codex_account_domains": ["example.com"]}
 JSON
 out=$(env CODEX_HOME="$H_PERSON" CLAUDE_REVIEW_CODEX_DOMAINS="" \
           CLAUDE_REVIEW_CODEX_ACCOUNT_GATE="" CLAUDE_PROJECT_DIR="$W" python3 "$ACCT" 2>&1)
 [ $? -eq 1 ] && ok "⭐ config.json 의 정책만으로도 닫힌다(env 없이)" \
               || bad "레포 정책이 먹지 않았다: $out"
 
-out=$(env CODEX_HOME="$H_PERSON" CLAUDE_REVIEW_CODEX_DOMAINS="maymust.com" \
+out=$(env CODEX_HOME="$H_PERSON" CLAUDE_REVIEW_CODEX_DOMAINS="example.com" \
           CLAUDE_REVIEW_CODEX_ACCOUNT_GATE="off" CLAUDE_PROJECT_DIR="$W" python3 "$ACCT" 2>&1)
 [ $? -eq 0 ] && ok "사람이 명시적으로 끄면 열린다(=off)" \
               || bad "끄는 스위치가 동작하지 않는다: $out"
 
-out=$(env CODEX_HOME="$H_PERSON" CLAUDE_REVIEW_CODEX_DOMAINS="maymust.com" \
+out=$(env CODEX_HOME="$H_PERSON" CLAUDE_REVIEW_CODEX_DOMAINS="example.com" \
           CLAUDE_REVIEW_CODEX_ACCOUNT_GATE="1" CLAUDE_PROJECT_DIR="$W" python3 "$ACCT" 2>&1)
 [ $? -eq 1 ] && ok "⚠ 'off' 가 아닌 값(1)은 끈 것으로 보지 않는다" \
               || bad "스위치 값이 여럿이다 — 껐다고 착각하는 경로가 생긴다: $out"
@@ -114,7 +114,7 @@ chmod +x "$W/bin/codex"
 LOG="$W/codex-called.log"; : > "$LOG"
 
 out=$(env PATH="$W/bin:$PATH" FAKE_CODEX_LOG="$LOG" CODEX_HOME="$H_PERSON" \
-          CLAUDE_REVIEW_CODEX_DOMAINS="maymust.com" CLAUDE_REVIEW_CODEX_ACCOUNT_GATE="" \
+          CLAUDE_REVIEW_CODEX_DOMAINS="example.com" CLAUDE_REVIEW_CODEX_ACCOUNT_GATE="" \
           CLAUDE_PROJECT_DIR="$W" bash "$RO" --out /dev/null "프롬프트" 2>&1); rc=$?
 [ "$rc" = "66" ] && ok "codex-ro.sh 가 개인 계정에서 rc 66 으로 거부한다" \
                  || bad "codex-ro.sh rc=$rc (want 66): $out"
@@ -123,14 +123,14 @@ out=$(env PATH="$W/bin:$PATH" FAKE_CODEX_LOG="$LOG" CODEX_HOME="$H_PERSON" \
 
 : > "$LOG"
 out=$(env PATH="$W/bin:$PATH" FAKE_CODEX_LOG="$LOG" CODEX_HOME="$H_COMPANY" \
-          CLAUDE_REVIEW_CODEX_DOMAINS="maymust.com" CLAUDE_REVIEW_CODEX_ACCOUNT_GATE="" \
+          CLAUDE_REVIEW_CODEX_DOMAINS="example.com" CLAUDE_REVIEW_CODEX_ACCOUNT_GATE="" \
           CLAUDE_PROJECT_DIR="$W" bash "$RO" --out /dev/null "프롬프트" 2>&1); rc=$?
 [ -s "$LOG" ] && ok "⭐ 대조군: 회사 계정이면 codex 가 실제로 불린다(게이트가 하중을 받는다)" \
               || bad "허용 계정인데도 안 불렸다 — 게이트가 아니라 다른 것이 막고 있다(rc=$rc): $out"
 
 # _config.py 축 — codex 자리가 비는가
 seat_out() {
-  env CODEX_HOME="$1" CLAUDE_REVIEW_CODEX_DOMAINS="maymust.com" \
+  env CODEX_HOME="$1" CLAUDE_REVIEW_CODEX_DOMAINS="example.com" \
       CLAUDE_REVIEW_CODEX_ACCOUNT_GATE="" CLAUDE_PROJECT_DIR="$W" \
       PATH="$W/bin:$PATH" python3 "$CFG" 2>&1
 }

@@ -74,7 +74,7 @@ bash coder/coder.sh \
 
 ```json
 // <레포>/.claude/coder/config.json
-{ "enabled": "ask", "profile": "fabrix-qwen" }
+{ "enabled": "ask", "profile": "example-qwen" }
 ```
 
 `enabled` 기본은 `ask` 이고, 옵트인(`.claude/coder/opt-in.json`)이 없으면 호출이 0회다.

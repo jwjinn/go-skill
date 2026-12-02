@@ -10,7 +10,7 @@
 | 패치 | `docs/stage/2026-09-16-uncommitted-go-tester.patch` | `git apply` 로 복원 |
 | 사본 | `docs/stage/2026-09-16-untracked-pageheader_mutate.py` | 원 자리로 `cp` |
 | 심링크 | `~/.claude/skills/{go-review,go-tester,go-fanout}` → 이 레포의 `plugins/<이름>` | 이번 작업은 심링크를 건드리지 않는다 |
-| fabrix 쪽 | `추가기능개선` 워크트리 `999605ac`(go-fanout 수동 훅 등록 제거) | 이번 작업은 fabrix 를 건드리지 않는다. 되돌릴 일이 있으면 그 커밋을 revert |
+| 대상 저장소 쪽 | `추가기능개선` 워크트리 `999605ac`(go-fanout 수동 훅 등록 제거) | 이번 작업은 대상 저장소를 건드리지 않는다. 되돌릴 일이 있으면 그 커밋을 revert |
 
 ## 되돌리는 법
 
@@ -33,7 +33,7 @@ cp docs/stage/2026-09-16-untracked-pageheader_mutate.py plugins/go-tester/tester
   계획은 이 디렉토리의 `plan-fanout-comm-2026-09-16.md` 다. 전용 워크트리를 만들었다가
   사용자 지시(「지금 세션에서 하자」)로 되돌렸다 — 플레인 워크트리·브랜치 삭제 완료.
 - 2026-09-16 오후 · 계획 정본이 이 디렉토리를 떠났다. P-U(계획 파일 고유화)로 계획마다 디렉토리가
-  생겼으므로, 이 작업의 계획은 이제 fabrix 워크트리의
+  생겼으므로, 이 작업의 계획은 이제 대상 저장소 워크트리의
   `.claude/plans/20260916-fanout-comm/plan.md` 하나다(여기 있던 사본은 지웠다 — 정본이 둘이면 어긋난다).
 - 2026-09-16 오후 · P0-4 가 태그 **뒤** main 에 들어갔다(`5b29ada` · 채택 흔적에서 Bash 재지향 제거).
   되돌릴 때 `revert stage/before-fanout-comm-2026-09-16..HEAD` 가 그것도 포함한다.
