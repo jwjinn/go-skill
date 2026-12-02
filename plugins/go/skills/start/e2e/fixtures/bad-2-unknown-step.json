@@ -10,7 +10,7 @@
   "name_rules": {
     "prefix": "e2e-full-",
     "patterns": {
-      "role": "^fabrix-[a-z]{1,20}$"
+      "role": "^example-[a-z]{1,20}$"
     }
   },
   "accounts": {

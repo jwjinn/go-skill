@@ -20,7 +20,7 @@
   "environment": "QA 관제판 https://qa.example:32154",
   "build_probe": "kubectl -n app get pods -l app=web --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.status.containerStatuses[0].image}{\"\\n\"}{end}' | sort -u",
   "builds": { "before": "web:v1.21.0", "after": "web:fs-abc1234" },
-  "name_rules": { "prefix": "e2e-full-", "patterns": { "role": "^fabrix-[a-z]{1,20}$" } },
+  "name_rules": { "prefix": "e2e-full-", "patterns": { "role": "^example-[a-z]{1,20}$" } },
   "accounts": { "admin": ["genos.admin"], "operator": ["genos.multi"], "viewer": ["rest.staff"] },
   "observe_commands": { "pg": "kubectl -n app exec deploy/pg -- psql -At -c" },
   "scenarios": [
@@ -58,7 +58,7 @@
 | `format` | 형식 판. 지금 1 |
 | `build_probe` | 시험 서버에서 실제로 요청을 받는 파드의 판을 읽는 명령(Deployment 의 원하는 이미지가 아니라 떠 있는 파드의 이미지 · 롤아웃 중이면 두 판이 함께 나온다). 실행기와 바깥 루프가 시작 · 배치마다 돌려 출력이 바뀌거나 명령이 실패하면 멈춘다 |
 | `builds.before` · `builds.after` | `build_probe` 출력에 이 문자열이 있으면 그 판이다. 실행기는 `after` 판이면 `expect_after`, `before` 판이면 `expect_before` 로 판정한다. 둘 다 없거나 둘 다 있으면(롤아웃 중) 멈춘다 |
-| `name_rules` | 시험이 만드는 객체의 접두(`prefix`) · 종류별 접두(`prefixes` · 선택 · 종류 → 접두)와 제품 이름 규칙(`patterns` · 종류 → 정규식). `write_targets` · `fixtures` 의 이름이 여기에 맞아야 한다. 제품 규칙이 공통 접두를 받지 못하면(예: 역할 이름은 `fabrix-` 로 시작하고 소문자만) 그 종류의 접두를 `prefixes` 에 둔다(`{"role": "fabrix-eefull"}`) |
+| `name_rules` | 시험이 만드는 객체의 접두(`prefix`) · 종류별 접두(`prefixes` · 선택 · 종류 → 접두)와 제품 이름 규칙(`patterns` · 종류 → 정규식). `write_targets` · `fixtures` 의 이름이 여기에 맞아야 한다. 제품 규칙이 공통 접두를 받지 못하면(예: 역할 이름은 `example-` 로 시작하고 소문자만) 그 종류의 접두를 `prefixes` 에 둔다(`{"role": "example-eefull"}`) |
 | `accounts` | 역할 → 시험 계정 목록. 계정마다 갈래 하나(계정당 동시 세션 하나) |
 | `observe_commands` | 끝 관찰 명령 틀(이름 → 앞부분). 비밀은 환경 변수로만 넘기고 이 파일에 적지 않는다 |
 

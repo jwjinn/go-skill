@@ -10,7 +10,7 @@
   "name_rules": {
     "prefix": "e2e-full-",
     "patterns": {
-      "role": "^fabrix-[a-z]{1,20}$"
+      "role": "^example-[a-z]{1,20}$"
     }
   },
   "accounts": {
@@ -197,7 +197,7 @@
       "expect": {
         "visible": [
           {
-            "text": "fabrix-efull",
+            "text": "example-efull",
             "min": 1
           }
         ],
@@ -205,20 +205,20 @@
           {
             "kind": "sql",
             "via": "pg",
-            "query": "select name from role where name = 'fabrix-efull'",
-            "expect": "fabrix-efull"
+            "query": "select name from role where name = 'example-efull'",
+            "expect": "example-efull"
           }
         ]
       },
       "global": {
-        "read": "fabrixctl role get fabrix-efull",
-        "restore": "fabrixctl role delete fabrix-efull"
+        "read": "examplectl role get example-efull",
+        "restore": "examplectl role delete example-efull"
       },
       "fixtures": [],
       "write_targets": [
         {
           "kind": "role",
-          "name": "fabrix-efull"
+          "name": "example-efull"
         }
       ]
     },
