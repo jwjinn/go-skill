@@ -2,14 +2,16 @@
   "format": 1,
   "plan": "aside-run-fixture",
   "environment": "가짜 시험 서버 http://app.test",
-  "build_probe": "cat \"$FAKE_ASIDE_STATE/build\"",
+  "build_probe": "cat \"$FAKE_ASIDE_STATE/build\" && test ! -e \"$FAKE_ASIDE_STATE/probe-fail\"",
   "builds": {
     "before": "web:v1.0.0",
     "after": "web:fs-abc1234"
   },
   "name_rules": {
     "prefix": "e2e-t-",
-    "patterns": { "rule": "^e2e-t-[a-z0-9-]+$" }
+    "patterns": {
+      "rule": "^e2e-t-[a-z0-9-]+$"
+    }
   },
   "accounts": {
     "viewer": [
@@ -406,6 +408,98 @@
           "name": "e2e-t-r1"
         }
       ]
+    },
+    {
+      "id": "T-1-09",
+      "feature": "T-1 비밀 입력 줄",
+      "role": "viewer",
+      "path": "/alerts",
+      "runner": "aside",
+      "steps": [
+        {
+          "do": "open",
+          "path": "/alerts"
+        },
+        {
+          "do": "fill",
+          "target": {
+            "label": "확인 비밀번호"
+          },
+          "secret": "rest.staff"
+        },
+        {
+          "do": "expect"
+        }
+      ],
+      "expect": {
+        "visible": [
+          {
+            "role": "main"
+          }
+        ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
+    },
+    {
+      "id": "T-1-10",
+      "feature": "T-1 인증 확인 장애",
+      "role": "viewer",
+      "path": "/alerts",
+      "runner": "aside",
+      "steps": [
+        {
+          "do": "open",
+          "path": "/alerts"
+        },
+        {
+          "do": "expect"
+        }
+      ],
+      "expect": {
+        "visible": [
+          {
+            "role": "main"
+          }
+        ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
+    },
+    {
+      "id": "T-1-11",
+      "feature": "T-1 POST 만 관찰",
+      "role": "viewer",
+      "path": "/alerts",
+      "runner": "aside",
+      "steps": [
+        {
+          "do": "open",
+          "path": "/alerts"
+        },
+        {
+          "do": "expect"
+        }
+      ],
+      "expect": {
+        "visible": [
+          {
+            "role": "main"
+          }
+        ],
+        "requests": [
+          {
+            "method": "GET",
+            "path": "/api/v1/x",
+            "status": 200
+          }
+        ]
+      },
+      "global": null,
+      "fixtures": [],
+      "write_targets": []
     },
     {
       "id": "T-9-01",

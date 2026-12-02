@@ -1,0 +1,1 @@
+{"page": [[{"role": "main"}, 1, 1]], "net": [{"method": "POST", "url": "http://app.test/api/v1/x", "status": 200, "ms": 9, "body": null}], "refetch": [{"url": "http://app.test/api/v1/x", "status": 200, "ms": 3, "body": null}]}

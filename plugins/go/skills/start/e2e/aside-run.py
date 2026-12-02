@@ -50,7 +50,10 @@ function itemLoc(it) {
 }
 const counts = (l) => l.evaluateAll(es => [es.filter(e => {
   const r = e.getBoundingClientRect();
-  return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden';
+  if (!(r.width > 0 && r.height > 0)) return false;
+  if (e.checkVisibility) return e.checkVisibility({opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true});
+  for (let n = e; n; n = n.parentElement) { const st = getComputedStyle(n); if (st.opacity === '0' || st.visibility === 'hidden') return false; }
+  return true;
 }).length, es.length]);
 async function hook() {
   await P.evaluate(() => {
@@ -113,7 +116,7 @@ async function whoami() {
     const r = await (window.__e2eFetch || fetch)(path, {cache: 'no-store', credentials: 'same-origin'});
     let b = null;
     try { b = await r.json(); } catch {}
-    return {status: r.status, match: !!b && typeof b === 'object' && Object.values(b).some(v => v === account)};
+    return {status: r.status, match: r.status === 200 && !!b && typeof b === 'object' && Object.values(b).some(v => v === account)};
   }, [cfg.whoami, cfg.account]).catch(() => ({status: -1, match: false}));
 }
 async function secret() {
@@ -121,13 +124,16 @@ async function secret() {
   if (!r.ok) throw new Error('비밀 전달 실패 ' + r.status);
   return r.text();
 }
+function writeAllowed(text, targets) {
+  return targets.some(w => new RegExp('(^|[^A-Za-z0-9_.-])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^A-Za-z0-9_.-])').test(text));
+}
 async function guard(l) {
   await l.waitFor({state: 'attached', timeout: cfg.actMs});
   const [own, ctx] = await l.evaluate(e => {
     const c = e.closest('[role=row],tr,li,[role=dialog],dialog,form');
     return [[e.innerText, e.getAttribute('aria-label'), e.getAttribute('title'), e.value].filter(Boolean).join(' '), (c ? c.innerText : '') + ' ' + location.href];
   });
-  if (WRITE_RE.test(own) && !cfg.writeTargets.some(w => (own + ' ' + ctx).includes(w))) throw new Error('WRITE_UNDECLARED ' + own.slice(0, 80));
+  if (WRITE_RE.test(own) && !writeAllowed(own + ' ' + ctx, cfg.writeTargets)) throw new Error('WRITE_UNDECLARED ' + own.slice(0, 80));
 }
 async function choose(l, value) {
   const [tag, role] = await l.evaluate(e => [e.tagName, e.getAttribute('role')]);
@@ -179,7 +185,7 @@ async function refetchAll() {
   return got;
 }
 async function capture() {
-  if (await P.locator('input[type=password]').count().catch(() => 1)) return false;
+  if (cfg.passwordUrl || await P.locator('input[type=password]').count().catch(() => 1)) return false;
   sendFile('final.png', await P.screenshot());
   sendFile('final.snap.txt', (await snapshot(P)).tree);
   return true;
@@ -227,6 +233,11 @@ async function main() {
 }
 await main();
 """
+
+
+def secret_forms(s):
+    return sorted({s, urllib.parse.quote(s, safe=''), urllib.parse.quote_plus(s), json.dumps(s)[1:-1],
+                   json.dumps(s, ensure_ascii=False)[1:-1]}, key=len, reverse=True)
 
 
 def die(msg, rc=2):
@@ -380,7 +391,7 @@ class Runner:
 
     def scrub_text(self, text):
         for s in self.secrets:
-            for form in {s, urllib.parse.quote(s, safe=''), urllib.parse.quote_plus(s)}:
+            for form in secret_forms(s):
                 text = text.replace(form, '[redacted]')
         return re.sub(r'http://127\.0\.0\.1:\d+/[A-Za-z0-9_-]{20,}', '[local relay]', text)
 
@@ -457,6 +468,8 @@ class Runner:
                     result = json.loads(data.decode('utf-8'))
                 except ValueError:
                     log.append('결과 해석 실패')
+            elif 'passwordUrl' in cfg and name.startswith('final.'):
+                log.append('비밀을 입력한 줄이라 캡처를 버림: ' + name)
             else:
                 (ev_dir / name).write_bytes(data)
         text = re.sub(r'(https?://[^\s?]+)\?[^\s"\]]*', r'\1?[redacted]', self.scrub_text('\n'.join(log) + '\n'))
@@ -496,7 +509,7 @@ class Runner:
 
     def scrub_dir(self):
         hits = []
-        forms = [f.encode() for s in self.secrets for f in {s, urllib.parse.quote(s, safe=''), urllib.parse.quote_plus(s)}]
+        forms = [f.encode() for s in self.secrets for f in secret_forms(s)]
         for f in sorted(self.out.rglob('*')):
             if not f.is_file() or f.is_symlink():
                 continue
@@ -587,11 +600,11 @@ def judge(scn, block, res, ev_dir):
                 why = '필드 없음 ' + ','.join(missing)
                 continue
             hit = {'method': want_m, 'path': pathq(e['url']), 'status': e['status'], 'ms': e.get('ms'),
-                   'body': ('evidence/%s/%s' % (scn['id'], body)) if body else None}
+                   'body': ('evidence/%s/%s' % (scn['id'], body)) if body else None, 'method_seen': e.get('method') is not None}
             break
         if hit:
             requests.append(hit)
-            notes.append('%s %s %s' % (want_m, r['path'], r['status']))
+            notes.append('%s %s %s%s' % (want_m, r['path'], r['status'], '' if hit['method_seen'] else '(메서드 미관찰 · GET 재조회로 확인)'))
         else:
             fails.append('%s %s %s — %s' % (want_m, r['path'], r['status'], why))
     if fails:
@@ -600,7 +613,12 @@ def judge(scn, block, res, ev_dir):
 
 
 def run_probe(doc):
-    p = subprocess.run(doc['build_probe'], shell=True, capture_output=True, text=True, timeout=120)
+    try:
+        p = subprocess.run(doc['build_probe'], shell=True, capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        die('build_probe 시간 초과')
+    if p.returncode != 0:
+        die('build_probe 실패(rc %d) — 판을 확인하지 못했다' % p.returncode)
     return p.stdout
 
 
@@ -663,6 +681,13 @@ def main():
         die('scenarios.json 에 없는 id: ' + ', '.join(unknown))
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    lock_path = Path(tempfile.gettempdir()) / ('aside-run-%s.lock' % re.sub(r'[^A-Za-z0-9_-]', '_', args.profile or 'incognito'))
+    lock = open(lock_path, 'w')
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print('기다림: 다른 aside-run 이 같은 Aside 프로필의 시크릿 쿠키를 쓰는 중(%s)' % lock_path, file=sys.stderr)
+        fcntl.flock(lock, fcntl.LOCK_EX)
     probe0 = run_probe(doc)
     build_key = build_of(doc, probe0)
     if build_key is None:
@@ -679,13 +704,6 @@ def main():
             groups.setdefault(s['role'], []).append(s)
 
     runner = Runner(args, doc, out)
-    lock_path = Path(tempfile.gettempdir()) / ('aside-run-%s.lock' % re.sub(r'[^A-Za-z0-9_-]', '_', args.profile or 'incognito'))
-    lock = open(lock_path, 'w')
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        print('기다림: 다른 aside-run 이 같은 Aside 프로필의 시크릿 쿠키를 쓰는 중(%s)' % lock_path, file=sys.stderr)
-        fcntl.flock(lock, fcntl.LOCK_EX)
     rc, total = 0, {'PASS': 0, 'FAIL': 0}
     try:
         for role, group in groups.items():
@@ -706,7 +724,8 @@ def main():
                     continue
                 while True:
                     res, ms, timed_out = runner.run_script(row_cfg(scn, block, opts), ev_dir, 'repl.log')
-                    lost = res is not None and res.get('auth') is not None and not res['auth'].get('match')
+                    auth = (res or {}).get('auth')
+                    lost = auth is not None and not auth.get('match') and auth.get('status') in (200, 401, 403)
                     if not lost:
                         break
                     if not runner.login or logins >= 2:
@@ -722,6 +741,9 @@ def main():
                     verdict, reason, vis, dom, reqs = 'FAIL', '시간 초과(%ds)' % args.row_timeout, {}, {}, []
                 elif res is None:
                     verdict, reason, vis, dom, reqs = 'FAIL', 'aside 결과 없음(repl.log 참고)', {}, {}, []
+                elif res.get('auth') is not None and not res['auth'].get('match'):
+                    verdict, reason, vis, dom, reqs = 'FAIL', '인증 확인 불가(%s %s) · 다시 로그인하지 않음' % (
+                        runner.opts.get('whoami'), res['auth'].get('status')), {}, {}, []
                 else:
                     verdict, reason, vis, dom, reqs = judge(scn, block, res, ev_dir)
                 cap = 'evidence/%s/final.png' % scn['id'] if (ev_dir / 'final.png').exists() else None

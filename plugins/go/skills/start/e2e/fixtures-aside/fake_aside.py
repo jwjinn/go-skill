@@ -69,6 +69,11 @@ spec = json.loads(spec_file.read_text(encoding='utf-8')) if spec_file.exists() e
 time.sleep(spec.get('sleep', 0))
 if spec.get('flip_build'):
     (state / 'build').write_text(spec['flip_build'])
+if spec.get('auth_status'):
+    send('@result', json.dumps({'kind': 'row', 'id': cfg['id'], 'auth': {'status': spec['auth_status'], 'match': False}}))
+    sys.exit(0)
+if cfg.get('passwordUrl'):
+    get(cfg['passwordUrl'])
 if cfg.get('whoami') and session != cfg['account']:
     send('@result', json.dumps({'kind': 'row', 'id': cfg['id'], 'auth': {'status': 401, 'match': False}}))
     sys.exit(0)
@@ -91,5 +96,6 @@ send('final.png', b'\x89PNG fake')
 print('[ok | fake]')
 send('@result', json.dumps({
     'kind': 'row', 'id': cfg['id'], 'auth': {'status': 200, 'match': True} if cfg.get('whoami') else None,
-    'obs': obs, 'err': err, 'net': spec.get('net', []), 'refetch': spec.get('refetch', []), 'captured': True,
+    'obs': obs, 'err': err, 'net': spec.get('net', []) + ([{'method': 'GET', 'url': 'http://app.test/leak?p=' + os.environ['FAKE_PASSWORD'],
+                                                           'status': 200, 'ms': 1, 'body': None}] if os.environ.get('FAKE_LEAK_NET') else []), 'refetch': spec.get('refetch', []), 'captured': True,
 }, ensure_ascii=False))

@@ -14,10 +14,10 @@ no() { echo "  FAIL $1"; fail=$((fail+1)); }
 mkdir -p "$D/bin"
 printf '#!/usr/bin/env bash\nexec %s "%s" "$@"\n' "$PY" "$FIX/fake_aside.py" > "$D/bin/aside"
 chmod +x "$D/bin/aside"
-SECRET='pw-Zq9!x&y=1'
+SECRET='pw-Zq9!x&y="1\\'
 export PATH="$D/bin:$PATH" E2E_SECRET_REST_STAFF="$SECRET" E2E_SECRET_GENOS_MULTI="$SECRET" FAKE_PASSWORD="$SECRET"
 
-fresh() {  # fresh <이름> <판>
+fresh() {
   S="$D/$1/state"; O="$D/$1/out"; mkdir -p "$S"
   printf '%s' "$2" > "$S/build"
   export FAKE_ASIDE_STATE="$S"
@@ -37,8 +37,8 @@ grep -q '"items": \[\["visible", {"testid": "bug-banner"}\]\]' "$D/b.js" && ok "
 
 echo "=== ② 가짜 aside 로 PASS · FAIL · 시간 초과"
 fresh run1 'web:fs-abc1234'
-ids T-1-01 BUG-T-2 CTRL-V T-1-03 T-1-04 T-1-05 T-1-06 T-1-07 T-1-08 T-2-01 T-2-02
-out=$("$PY" "$RUN" "$FIX/scenarios.json" "$D/ids.txt" "$O" --login "$FIX/login.json" --row-timeout 3 2>&1); rc=$?
+ids T-1-01 BUG-T-2 CTRL-V T-1-03 T-1-04 T-1-05 T-1-06 T-1-07 T-1-08 T-1-09 T-1-10 T-1-11 T-2-01 T-2-02
+out=$(FAKE_LEAK_NET=1 "$PY" "$RUN" "$FIX/scenarios.json" "$D/ids.txt" "$O" --login "$FIX/login.json" --row-timeout 3 2>&1); rc=$?
 [ "$rc" -eq 0 ] && ok "rc 0" || no "rc $rc: $out"
 case "$(verdict T-1-01)" in PASS*) ok "T-1-01 PASS(보이는 수 · 없음 · GET 재확인 필드)" ;; *) no "T-1-01: $(verdict T-1-01)" ;; esac
 case "$(verdict BUG-T-2)" in PASS*) ok "BUG-T-2 수정 후 판에서 expect_after 로 PASS" ;; *) no "BUG-T-2: $(verdict BUG-T-2)" ;; esac
@@ -63,6 +63,11 @@ case "$(verdict T-1-01)" in PASS*) ok "aside 가 긴 줄을 둘로 쪼개도 조
 [ -s "$O/evidence/T-1-01/final.png" ] && ok "쪼갠 줄에서도 캡처를 복원한다" || no "쪼갠 줄에서 캡처를 잃었다"
 O="$D/run1/out"; S="$D/run1/state"; export FAKE_ASIDE_STATE="$S"
 
+case "$(verdict T-1-01)" in *'메서드 미관찰'*) ok "메서드를 못 본 요청은 근거에 그렇게 적는다" ;; *) no "T-1-01 근거에 메서드 미관찰 표시 없음" ;; esac
+case "$(verdict T-1-11)" in FAIL*'GET /api/v1/x 200'*) ok "POST 만 관찰되면 GET 재조회가 성공해도 GET 기대는 FAIL" ;; *) no "T-1-11: $(verdict T-1-11)" ;; esac
+case "$(verdict T-1-10)" in FAIL*'인증 확인 불가'*) ok "whoami 503 은 세션 끊김이 아니라 확인 불가 FAIL" ;; *) no "T-1-10: $(verdict T-1-10)" ;; esac
+[ ! -e "$O/evidence/T-1-09/final.png" ] && grep '"id": "T-1-09"' "$O/results.jsonl" | grep -q '"capture": null' && ok "비밀을 입력한 줄은 캡처하지 않는다" || no "T-1-09 캡처가 남았다"
+
 echo "=== 쓰기 단추 · llm 줄"
 case "$(verdict T-1-04)" in FAIL*'쓰기 대상 미선언'*) ok "write_targets 없이 「삭제」 click 은 FAIL" ;; *) no "T-1-04: $(verdict T-1-04)" ;; esac
 grep -qx 'T-1-04' "$S/invocations" && no "T-1-04 를 aside 로 돌렸다(눌렀을 수 있다)" || ok "T-1-04 는 aside 를 부르지 않았다"
@@ -72,7 +77,7 @@ case "$(verdict T-1-08)" in PASS*) ok "write_targets {kind,name} 에 있는 대�
 [ "$(verdict T-1-06)" = "없음" ] && grep -qx 'T-1-06' "$O/llm-ids.txt" && ok "runner: llm 줄은 건너뛰고 llm-ids.txt 로 넘긴다" || no "llm 줄 처리: $(verdict T-1-06)"
 
 echo "=== 같은 갈래는 세션을 잇는다"
-[ "$(grep -cx rest.staff "$S/logins")" -eq 1 ] && ok "viewer 갈래 로그인 1 번(줄 9개)" || no "viewer 로그인 $(grep -cx rest.staff "$S/logins") 번"
+[ "$(grep -cx rest.staff "$S/logins")" -eq 1 ] && ok "viewer 갈래 로그인 1 번(줄 12개)" || no "viewer 로그인 $(grep -cx rest.staff "$S/logins") 번"
 [ "$(grep -cx genos.multi "$S/logins")" -eq 1 ] && ok "operator 갈래 로그인 1 번" || no "operator 로그인 $(grep -cx genos.multi "$S/logins") 번"
 [ "$(cat "$S/broker-second")" = "404" ] && ok "비밀번호 주소는 두 번째 요청에 404" || no "두 번째 요청: $(cat "$S/broker-second")"
 
@@ -84,6 +89,15 @@ ids BUG-T-2
 case "$(verdict BUG-T-2)" in FAIL*'bug-banner 보임 0'*) ok "수정 전 판이면 expect_before 로 판정(같은 화면이 FAIL)" ;; *) no "BUG-T-2 before: $(verdict BUG-T-2)" ;; esac
 grep -q '"expect": "before"' "$O/results.jsonl" && ok "결과에 고른 블록(before)을 적는다" || no "expect 칸"
 
+if command -v node >/dev/null 2>&1; then
+  "$PY" "$RUN" "$FIX/scenarios.json" --emit-script T-1-08 | sed -n '/^function writeAllowed/,/^}/p' > "$D/wa.js"
+  printf '%s\n' 'const t=["e2e-t-r1"]; const c=[["e2e-t-r1 삭제",true],["e2e-t-r10 삭제",false],["xe2e-t-r1 삭제",false],["행 e2e-t-r1 · 삭제",true],["https://a/x/e2e-t-r1",true],["e2e-t-r1.bak 삭제",false]];' \
+    'const bad=c.filter(([s,w])=>writeAllowed(s,t)!==w); if(bad.length){console.log(JSON.stringify(bad));process.exit(1)}' >> "$D/wa.js"
+  [ -s "$D/wa.js" ] && node "$D/wa.js" && ok "쓰기 대상 이름은 낱말 경계로만 맞춘다(e2e-t-r10 은 e2e-t-r1 이 아니다)" || no "writeAllowed 가 비슷한 이름을 허용한다"
+else
+  echo "  skip node 없음 — writeAllowed 시험 생략"
+fi
+
 echo "=== 판(build_probe)"
 fresh run3 'web:unknown'
 ids T-1-01
@@ -94,10 +108,17 @@ ids T-9-01
 "$PY" "$RUN" "$FIX/scenarios.json" "$D/ids.txt" "$O" --login "$FIX/login.json" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 2 ] && ! grep -q T-9-01 "$O/results.jsonl" 2>/dev/null && ok "도중에 판이 바뀌면 그 갈래 결과를 적지 않고 rc 2" || no "판 바뀜 rc $rc"
 
+fresh run7 'web:fs-abc1234'
+: > "$S/probe-fail"
+ids T-1-01
+"$PY" "$RUN" "$FIX/scenarios.json" "$D/ids.txt" "$O" --login "$FIX/login.json" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && [ ! -e "$S/invocations" ] && [ ! -e "$O/results.jsonl" ] && ok "판 문자열을 내도 build_probe 가 실패하면 돌리지 않고 rc 2" || no "probe 실패 rc $rc"
+
 echo "=== ④ 비밀 바이트가 결과 폴더 어디에도 없다"
 ENC=$("$PY" -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$SECRET")
+JENC=$("$PY" -c 'import sys,json;print(json.dumps(sys.argv[1])[1:-1])' "$SECRET")
 for r in run1 run2 run4; do
-  if grep -rqF -e "$SECRET" -e "$ENC" "$D/$r/out"; then no "$r 에 비밀 바이트가 남았다"; else ok "$r 에 비밀 원문 · URL 인코딩 없음"; fi
+  if grep -rqF -e "$SECRET" -e "$ENC" -e "$JENC" "$D/$r/out"; then no "$r 에 비밀 바이트가 남았다"; else ok "$r 에 비밀 원문 · URL 인코딩 · JSON 이스케이프 없음"; fi
 done
 [ -s "$D/run1/out/redactions.tsv" ] && ok "가림 기록이 남는다(가짜가 일부러 흘린 것을 잡았다)" || no "가림 기록 없음 — 탐지기가 안 돌았다"
 grep -rq '127\.0\.0\.1:[0-9]*/[A-Za-z0-9_-]\{20,\}' "$D/run1/out" && no "비밀번호 주소가 남았다" || ok "비밀번호 주소 없음"

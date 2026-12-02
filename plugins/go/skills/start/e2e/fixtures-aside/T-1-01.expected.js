@@ -19,7 +19,10 @@ function itemLoc(it) {
 }
 const counts = (l) => l.evaluateAll(es => [es.filter(e => {
   const r = e.getBoundingClientRect();
-  return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden';
+  if (!(r.width > 0 && r.height > 0)) return false;
+  if (e.checkVisibility) return e.checkVisibility({opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true});
+  for (let n = e; n; n = n.parentElement) { const st = getComputedStyle(n); if (st.opacity === '0' || st.visibility === 'hidden') return false; }
+  return true;
 }).length, es.length]);
 async function hook() {
   await P.evaluate(() => {
@@ -82,7 +85,7 @@ async function whoami() {
     const r = await (window.__e2eFetch || fetch)(path, {cache: 'no-store', credentials: 'same-origin'});
     let b = null;
     try { b = await r.json(); } catch {}
-    return {status: r.status, match: !!b && typeof b === 'object' && Object.values(b).some(v => v === account)};
+    return {status: r.status, match: r.status === 200 && !!b && typeof b === 'object' && Object.values(b).some(v => v === account)};
   }, [cfg.whoami, cfg.account]).catch(() => ({status: -1, match: false}));
 }
 async function secret() {
@@ -90,13 +93,16 @@ async function secret() {
   if (!r.ok) throw new Error('비밀 전달 실패 ' + r.status);
   return r.text();
 }
+function writeAllowed(text, targets) {
+  return targets.some(w => new RegExp('(^|[^A-Za-z0-9_.-])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^A-Za-z0-9_.-])').test(text));
+}
 async function guard(l) {
   await l.waitFor({state: 'attached', timeout: cfg.actMs});
   const [own, ctx] = await l.evaluate(e => {
     const c = e.closest('[role=row],tr,li,[role=dialog],dialog,form');
     return [[e.innerText, e.getAttribute('aria-label'), e.getAttribute('title'), e.value].filter(Boolean).join(' '), (c ? c.innerText : '') + ' ' + location.href];
   });
-  if (WRITE_RE.test(own) && !cfg.writeTargets.some(w => (own + ' ' + ctx).includes(w))) throw new Error('WRITE_UNDECLARED ' + own.slice(0, 80));
+  if (WRITE_RE.test(own) && !writeAllowed(own + ' ' + ctx, cfg.writeTargets)) throw new Error('WRITE_UNDECLARED ' + own.slice(0, 80));
 }
 async function choose(l, value) {
   const [tag, role] = await l.evaluate(e => [e.tagName, e.getAttribute('role')]);
@@ -148,7 +154,7 @@ async function refetchAll() {
   return got;
 }
 async function capture() {
-  if (await P.locator('input[type=password]').count().catch(() => 1)) return false;
+  if (cfg.passwordUrl || await P.locator('input[type=password]').count().catch(() => 1)) return false;
   sendFile('final.png', await P.screenshot());
   sendFile('final.snap.txt', (await snapshot(P)).tree);
   return true;
