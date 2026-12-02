@@ -1,0 +1,1 @@
+{ "page": [ [ { "role": "main" }, 1, 1 ] ], "err": { "step": 1, "do": "click", "msg": "WRITE_UNDECLARED 삭제" } }

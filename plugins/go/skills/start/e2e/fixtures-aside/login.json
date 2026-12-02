@@ -1,0 +1,10 @@
+{
+  "steps": [
+    { "do": "open", "path": "/login" },
+    { "do": "fill", "target": { "label": "아이디" }, "value": "{account}" },
+    { "do": "fill", "target": { "label": "비밀번호" }, "secret": "{account}" },
+    { "do": "click", "target": { "role": "button", "name": "로그인" } }
+  ],
+  "whoami": "/api/v1/auth/me",
+  "logout": [ { "do": "open", "path": "/" }, { "do": "click", "target": { "role": "button", "name": "로그아웃" } } ]
+}
