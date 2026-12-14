@@ -4,7 +4,7 @@
 
 aside-run.py <scenarios.json | 지시서> <id 목록 파일> <결과 폴더> [--scenarios F] [--login F] ...
 형식은 ../e2e-format.md, 비밀번호 전달은 ../e2e-rules.md 2절이 정본이다. 끝 관찰(observe)은 observe.py 가 뒤에서 붙인다.
-rc: 0 끝(FAIL 포함) · 2 멈춤(판 불일치 · 판 바뀜 · 입력 오류) · 3 로그인 멈춤
+rc: 0 끝(FAIL 포함) · 2 멈춤(판 불일치 · 판 바뀜 · 입력 오류) · 3 로그인 멈춤 · Aside 하위 프로필 한도
 """
 import argparse
 import base64
@@ -28,11 +28,13 @@ WRITE_RE = re.compile(r'저장|적용|삭제|공개|발송|지우기|제거|복�
 LOGIN_FAIL_LIMIT = 2
 # aside CLI 는 스크립트 출력 도중에 「[ok | 1481ms]」 같은 상태 줄을 끼워 넣어 긴 줄을 둘로 자른다.
 STATUS_RE = re.compile(r'\[(?:ok|error)[^\]\n]*\]')
+SUB_LIMIT = 'Too many Sub-profiles are open'
 
 LIB = r"""
 const WRITE_RE = /저장|적용|삭제|공개|발송|지우기|제거|복원|되돌리기|\b(?:save|apply|delete|remove|publish|send)\b/i;
 let P = null, cur = -1;
 const NET = [];
+const tab = (url) => cfg.subProfile ? openTab(url, {subProfile: cfg.subProfile}) : openTab(url);
 const emit = (tag, ...v) => console.log([tag, ...v].join('\t'));
 const sendFile = (name, data) => {
   const b = Buffer.from(data).toString('base64'), n = Math.max(1, Math.ceil(b.length / 16000));
@@ -119,6 +121,16 @@ async function whoami() {
     return {status: r.status, match: r.status === 200 && !!b && typeof b === 'object' && Object.values(b).some(v => v === account)};
   }, [cfg.whoami, cfg.account]).catch(() => ({status: -1, match: false}));
 }
+async function signIn(res) {
+  res.signIn = false;
+  for (const s of cfg.signIn) await act(s);
+  const end = Date.now() + cfg.loginMs;
+  while (!(await whoami()).match) { if (Date.now() > end) return; await sleep(500); }
+  res.signIn = true;
+  await takeNet();
+  NET.length = 0;
+  await go(cfg.path);
+}
 async function secret() {
   const r = await fetch(cfg.passwordUrl);
   if (!r.ok) throw new Error('비밀 전달 실패 ' + r.status);
@@ -190,7 +202,7 @@ async function refetchAll() {
   return got;
 }
 async function capture() {
-  if (cfg.passwordUrl || await P.locator('input[type=password]').count().catch(() => 1)) return false;
+  if ((cfg.passwordUrl && !cfg.signIn) || await P.locator('input[type=password]').count().catch(() => 1)) return false;
   sendFile('final.png', await P.screenshot());
   sendFile('final.snap.txt', (await snapshot(P)).tree);
   return true;
@@ -216,7 +228,8 @@ const fail = (e) => ({step: cur, do: cfg.steps[cur] ? cfg.steps[cur].do : 'open'
 async function main() {
   const res = {kind: cfg.kind, id: cfg.id, auth: null, obs: [], err: null, net: [], refetch: [], captured: false};
   try {
-    P = await openTab(cfg.base + cfg.path);
+    P = await tab(cfg.base + cfg.path);
+    if (cfg.signIn) await signIn(res);
     if (cfg.kind === 'row' && cfg.whoami) {
       res.auth = await whoami();
       if (!res.auth.match) { sendFile('@result', JSON.stringify(res)); return; }
@@ -236,7 +249,16 @@ async function main() {
   }
   sendFile('@result', JSON.stringify(res));
 }
-await main();
+if (cfg.subProfile) await subProfiles.create(cfg.subProfile);
+try {
+  await main();
+} finally {
+  if (cfg.subProfile) {
+    try { if (P && cfg.signOut) for (const s of cfg.signOut) await act(s); } catch {}
+    try { if (P) await closeTab(P); } catch {}
+    emit('E2E_CLEAN', cfg.subProfile, await subProfiles.remove(cfg.subProfile));
+  }
+}
 """
 
 
@@ -324,7 +346,16 @@ def row_cfg(scn, block, opts):
         'whoami': opts.get('whoami'), 'account': opts.get('account'),
         'settleMs': opts['settle_ms'], 'actMs': opts['act_ms'], 'waitMs': opts['wait_ms'], 'navMs': opts['nav_ms'],
     }
-    add_secret(cfg, scn['steps'], opts)
+    if opts.get('sub'):
+        cfg['subProfile'] = opts['sub']
+        # 하위 프로필은 repl 세션마다 따로라 앞 스크립트의 로그인이 이어지지 않는다 — 줄 스크립트 안에서 로그인한다.
+        if opts.get('login'):
+            if any('secret' in s for s in scn['steps']):
+                raise ValueError('하위 프로필 갈래는 비밀을 입력하는 줄을 돌지 않는다 — --subprofile 없이 돈다')
+            cfg['signIn'] = fill_account(opts['login']['steps'], opts['account'])
+            cfg['signOut'] = fill_account(opts['login'].get('logout') or [], opts['account'])
+            cfg['loginMs'] = opts['login_ms']
+    add_secret(cfg, scn['steps'] + cfg.get('signIn', []), opts)
     return cfg
 
 
@@ -353,6 +384,10 @@ def session_cfg(kind, steps, opts):
     }
     add_secret(cfg, steps, opts)
     return cfg
+
+
+class AsideLimit(Exception):
+    pass
 
 
 class Broker:
@@ -398,7 +433,7 @@ class Runner:
         self.opts = {
             'base': base_url(doc, args.base), 'whoami': self.login.get('whoami') if self.login else None,
             'settle_ms': args.settle_ms, 'act_ms': args.act_ms, 'wait_ms': args.wait_ms, 'nav_ms': args.nav_ms,
-            'login_ms': args.login_ms,
+            'login_ms': args.login_ms, 'sub': args.subprofile, 'login': self.login,
         }
 
     def scrub_text(self, text):
@@ -433,6 +468,8 @@ class Runner:
         script.write_text(render(cfg), encoding='utf-8')
         script.chmod(0o600)
         cmd = ['aside', 'repl', '--incognito', '--file', str(script)]
+        if self.args.subprofile:
+            cmd.remove('--incognito')
         if self.args.profile:
             cmd[2:2] = ['--profile', self.args.profile]
         t0 = time.monotonic()
@@ -479,12 +516,14 @@ class Runner:
                     result = json.loads(data.decode('utf-8'))
                 except ValueError:
                     log.append('결과 해석 실패')
-            elif 'passwordUrl' in cfg and name.startswith('final.'):
+            elif 'passwordUrl' in cfg and 'signIn' not in cfg and name.startswith('final.'):
                 log.append('비밀을 입력한 줄이라 캡처를 버림: ' + name)
             else:
                 self.write_clean(ev_dir / name, data)
         text = re.sub(r'(https?://[^\s?]+)\?[^\s"\]]*', r'\1?[redacted]', self.scrub_text('\n'.join(log) + '\n'))
         (ev_dir / log_name).write_text(text, encoding='utf-8')
+        if SUB_LIMIT in text + json.dumps(result):
+            raise AsideLimit()
         return result, ms, timed_out
 
     def failures(self):
@@ -493,21 +532,27 @@ class Runner:
         except (OSError, ValueError):
             return {}
 
-    def do_login(self, account):
+    def login_gate(self, account):
         counts = self.failures()
         if counts.get(account, 0) >= LOGIN_FAIL_LIMIT:
             die('계정 %s 로그인 실패가 %d 번 쌓였다 — 잠금 전에 멈춘다(%s 를 사람이 확인)' % (account, counts[account], self.fail_file), 3)
+        return counts
+
+    def login_failed(self, account, counts, why):
+        counts[account] = counts.get(account, 0) + 1
+        self.fail_file.write_text(json.dumps(counts))
+        print('로그인 실패 %s: %s' % (account, self.scrub_text(json.dumps(why, ensure_ascii=False))), file=sys.stderr)
+        if counts[account] >= LOGIN_FAIL_LIMIT:
+            die('계정 %s 로그인 실패 %d 번 — 멈춘다' % (account, counts[account]), 3)
+
+    def do_login(self, account):
+        counts = self.login_gate(account)
         steps = fill_account(self.login['steps'], account)
         res, ms, timed_out = self.run_script(session_cfg('login', steps, dict(self.opts, account=account)),
                                              self.out / 'logs', 'login-%s-%d.log' % (account, int(time.time())))
         ok = bool(res and res.get('auth') and res['auth'].get('match'))
         if not ok:
-            counts[account] = counts.get(account, 0) + 1
-            self.fail_file.write_text(json.dumps(counts))
-            why = '시간 초과' if timed_out else (res or {}).get('err') or (res or {}).get('auth')
-            print('로그인 실패 %s: %s' % (account, self.scrub_text(json.dumps(why, ensure_ascii=False))), file=sys.stderr)
-            if counts[account] >= LOGIN_FAIL_LIMIT:
-                die('계정 %s 로그인 실패 %d 번 — 멈춘다' % (account, counts[account]), 3)
+            self.login_failed(account, counts, '시간 초과' if timed_out else (res or {}).get('err') or (res or {}).get('auth'))
         else:
             print('로그인 %s (%dms)' % (account, ms))
         return ok
@@ -672,7 +717,9 @@ def load_doc(args):
 
 def opts_for_emit(args, doc):
     return {'base': base_url(doc, args.base), 'whoami': args.emit_whoami, 'account': args.emit_account,
-            'settle_ms': args.settle_ms, 'act_ms': args.act_ms, 'wait_ms': args.wait_ms, 'nav_ms': args.nav_ms}
+            'settle_ms': args.settle_ms, 'act_ms': args.act_ms, 'wait_ms': args.wait_ms, 'nav_ms': args.nav_ms,
+            'login_ms': args.login_ms, 'sub': args.subprofile,
+            'login': json.loads(Path(args.login).read_text(encoding='utf-8')) if args.login else None}
 
 
 def main():
@@ -686,6 +733,7 @@ def main():
     ap.add_argument('--secret-cmd', help='계정 비밀번호를 표준 출력으로 내는 명령({account} 자리 바꿈)')
     ap.add_argument('--account', action='append', default=[], help='role=계정(기본은 accounts[role][0])')
     ap.add_argument('--profile')
+    ap.add_argument('--subprofile', metavar='이름', help='시크릿 창 대신 일반 창 하위 프로필로 돈다 — 계정 갈래를 동시에 돌릴 때 갈래마다 다른 이름(e2e-rules.md 2절)')
     ap.add_argument('--global-ok', action='store_true', help='global 줄을 돈다 — 줄마다 read → 실행 → restore → read 대조')
     ap.add_argument('--row-timeout', type=float, default=115)
     ap.add_argument('--settle-ms', type=int, default=6000)
@@ -719,14 +767,18 @@ def main():
     glob = [i for i in ids if by_id[i].get('global')]
     if glob and not args.global_ok:
         die('전역 줄은 --global-ok 로만 돈다(다른 갈래가 모두 끝난 뒤 한 갈래에서): ' + ', '.join(glob))
+    if args.subprofile and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', args.subprofile):
+        die('하위 프로필 이름으로 쓸 수 없다: ' + args.subprofile)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    lock_path = Path(tempfile.gettempdir()) / ('aside-run-%s.lock' % re.sub(r'[^A-Za-z0-9_-]', '_', args.profile or 'incognito'))
+    key = (args.profile or 'default') + '-sub-' + args.subprofile if args.subprofile else args.profile or 'incognito'
+    lock_path = Path(tempfile.gettempdir()) / ('aside-run-%s.lock' % re.sub(r'[^A-Za-z0-9_-]', '_', key))
     lock = open(lock_path, 'w')
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        print('기다림: 다른 aside-run 이 같은 Aside 프로필의 시크릿 쿠키를 쓰는 중(%s)' % lock_path, file=sys.stderr)
+        held = '하위 프로필 이름 %s 로 도는 중' % args.subprofile if args.subprofile else 'Aside 프로필의 시크릿 쿠키를 쓰는 중'
+        print('기다림: 다른 aside-run 이 같은 %s(%s)' % (held, lock_path), file=sys.stderr)
         fcntl.flock(lock, fcntl.LOCK_EX)
     probe0 = run_probe(doc)
     build_key = build_of(doc, probe0)
@@ -755,6 +807,8 @@ def main():
                 die('역할 %s 의 계정이 없다' % role)
             opts = dict(runner.opts, account=account)
             lines, logins, stopped = [], 0, None
+            if args.subprofile and runner.login:
+                runner.login_gate(account)
             for scn in group:
                 kind, block = pick_block(scn, build_key)
                 ev_dir = out / 'evidence' / scn['id']
@@ -781,12 +835,25 @@ def main():
                                       'capture': None, 'runner': 'aside', 'at': now()})
                         continue
                 while True:
-                    res, ms, timed_out = runner.run_script(cfg, ev_dir, 'repl.log')
+                    try:
+                        res, ms, timed_out = runner.run_script(cfg, ev_dir, 'repl.log')
+                    except AsideLimit:
+                        lines.append({'id': scn['id'], 'verdict': 'N/A', 'reason': 'Aside 한도 — ' + SUB_LIMIT, 'build': build,
+                                      'expect': kind, 'visible': {}, 'dom': {}, 'requests': [], 'observe': [], 'ms': 0,
+                                      'capture': None, 'runner': 'aside', 'at': now()})
+                        stopped = ('Aside 하위 프로필 한도(%s) — 지우지 않은 하위 프로필이 남았다. 재시도하지 않는다 · '
+                                   'Aside 를 재시작하거나 1시간 뒤 %s 를 지우고 잇는다' % (SUB_LIMIT, out / 'pause'))
+                        (out / 'pause').write_text(stopped + '\n', encoding='utf-8')
+                        break
+                    if (res or {}).get('signIn') is False:
+                        runner.login_failed(account, runner.failures(), (res or {}).get('err') or (res or {}).get('auth'))
+                        stopped = '로그인 실패(%s)' % account
+                        break
                     auth = (res or {}).get('auth')
                     lost = auth is not None and not auth.get('match') and auth.get('status') in (200, 401, 403)
                     if not lost:
                         break
-                    if not runner.login or logins >= 2:
+                    if not runner.login or logins >= 2 or args.subprofile:
                         stopped = '세션 유지 안 됨(%s · 로그인 %d 번)' % (scn['id'], logins)
                         break
                     logins += 1
