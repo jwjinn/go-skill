@@ -141,10 +141,62 @@ case "$(verdict S-1)" in FAIL*'쓰기 대상 미선언'*) ok "select 로 고르�
 ids '../x'; "$PY" "$RUN" "$D/g.json" "$D/ids.txt" "$O" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 2 ] && [ ! -e "$D/run9/x" ] && ok "경로를 벗어나는 id 는 멈춘다" || no "id 경로 rc $rc"
 
+echo "=== ⑥ 하위 프로필 갈래(--subprofile)"
+"$PY" "$RUN" "$FIX/scenarios.json" --emit-script T-1-01 --subprofile lane-a --login "$FIX/login.json" --emit-whoami /api/v1/auth/me --emit-account rest.staff > "$D/sub.js"
+head -1 "$D/sub.js" | grep -q '"subProfile": "lane-a"' && head -1 "$D/sub.js" | grep -q '"signIn": \[' && ok "하위 프로필 줄 스크립트는 하위 프로필 이름과 로그인 단계를 싣는다" || no "하위 프로필 cfg: $(head -c 200 "$D/sub.js")"
+sed -n '/^} finally {/,/^}/p' "$D/sub.js" | awk '/closeTab\(/{c=NR} /subProfiles\.remove\(/{r=NR} END{exit !(c && r && c < r)}' && ok "finally 안에서 closeTab 뒤 subProfiles.remove 를 부른다" || no "finally 에 closeTab → subProfiles.remove 가 없다"
+if command -v node >/dev/null 2>&1; then
+  stub() {
+    printf '%s\n' 'const calls = [], page = new Proxy({}, {get: (_, k) => k === "then" ? undefined : async () => { throw new Error("page gone"); }});' \
+      'globalThis.subProfiles = {create: async n => calls.push("create:" + n), remove: async n => { calls.push("remove:" + n); return true; }};' \
+      'globalThis.openTab = async (...a) => { calls.push("open:" + a.length + (a[1] ? ":" + a[1].subProfile : "")); return page; };' \
+      'globalThis.closeTab = async () => calls.push("close");' \
+      'globalThis.sleep = ms => new Promise(r => setTimeout(r, ms));' \
+      'process.on("exit", () => console.log("CALLS " + calls.join(",")));'
+    cat "$1"
+  }
+  stub "$D/sub.js" > "$D/sub.mjs"
+  node "$D/sub.mjs" 2>&1 | grep -qx 'CALLS create:lane-a,open:2:lane-a,close,remove:lane-a' && ok "페이지가 예외를 던져도 closeTab 뒤 하위 프로필을 지운다(스크립트 실행)" || no "예외 경로 호출: $(node "$D/sub.mjs" 2>&1 | grep CALLS)"
+  stub "$FIX/T-1-01.expected.js" > "$D/inc.mjs"
+  node "$D/inc.mjs" 2>&1 | grep -qx 'CALLS open:1' && ok "시크릿 줄 스크립트는 하위 프로필을 만들지도 지우지도 않고 openTab 을 인자 하나로 부른다" || no "시크릿 호출: $(node "$D/inc.mjs" 2>&1 | grep CALLS)"
+else
+  echo "  skip node 없음 — 하위 프로필 스크립트 실행 시험 생략"
+fi
+
+fresh sub1 'web:fs-abc1234'
+ids T-1-01 CTRL-V T-1-09
+"$PY" "$RUN" "$FIX/scenarios.json" "$D/ids.txt" "$O" --login "$FIX/login.json" --subprofile lane-a >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 0 ] && ! grep -q incognito "$S/windows" && ok "하위 프로필 갈래는 --incognito 없이 돈다" || no "rc $rc · 창: $(sort "$S/windows" | uniq -c | tr '\n' ' ')"
+case "$(verdict T-1-01)" in PASS*) ok "줄 스크립트 안에서 로그인하고 PASS" ;; *) no "sub T-1-01: $(verdict T-1-01)" ;; esac
+case "$(verdict CTRL-V)" in FAIL*'기대 5'*) ok "하위 프로필 갈래에서도 대조군 FAIL" ;; *) no "sub CTRL-V: $(verdict CTRL-V)" ;; esac
+[ "$(grep -cx rest.staff "$S/logins")" -eq 2 ] && ! grep -q '^login:' "$S/invocations" && ok "세션을 잇지 않고 줄마다 로그인한다(2 줄 · 2 번 · 따로 된 로그인 스크립트 없음)" || no "로그인 $(grep -cx rest.staff "$S/logins") 번"
+[ -s "$O/evidence/T-1-01/final.png" ] && ok "로그인에만 비밀을 쓴 줄은 캡처를 남긴다" || no "하위 프로필 줄 캡처 없음"
+case "$(verdict T-1-09)" in FAIL*'비밀을 입력하는 줄'*) ok "제 비밀을 입력하는 줄은 하위 프로필 갈래에서 돌지 않는다" ;; *) no "sub T-1-09: $(verdict T-1-09)" ;; esac
+grep -qx T-1-09 "$S/invocations" && no "T-1-09 를 aside 로 돌렸다" || ok "T-1-09 는 aside 를 부르지 않았다"
+
+for mode in plain result; do
+  fresh "lim-$mode" 'web:fs-abc1234'
+  ids T-1-01 CTRL-V
+  out=$(FAKE_SUB_LIMIT=$mode "$PY" "$RUN" "$FIX/scenarios.json" "$D/ids.txt" "$O" --login "$FIX/login.json" --subprofile lane-a 2>&1); rc=$?
+  n=$(grep -c . "$S/invocations")
+  [ "$rc" -eq 3 ] && [ "$n" -eq 1 ] && ok "한도 오류($mode)는 재시도하지 않고 갈래를 멈춘다(aside 1 번 · rc 3)" || no "한도($mode) rc $rc · aside $n 번"
+  case "$(verdict T-1-01)" in N/A*'Aside 한도'*) ok "그 줄은 N/A · Aside 한도로 적는다($mode)" ;; *) no "한도 줄($mode): $(verdict T-1-01)" ;; esac
+  [ "$(verdict CTRL-V)" = "없음" ] && [ -e "$O/pause" ] && ok "남은 줄은 적지 않고 pause 로 바깥 루프를 세운다($mode)" || no "남은 줄 · pause($mode)"
+  [ "$(printf '%s\n' "$out" | grep -c 'Aside 를 재시작하거나 1시간 뒤')" -eq 1 ] && ok "원인을 한 줄로 알린다($mode)" || no "원인 줄($mode): $out"
+done
+
+fresh sub3 'web:fs-abc1234'
+ids T-1-01 CTRL-V
+FAKE_PASSWORD=wrong "$PY" "$RUN" "$FIX/scenarios.json" "$D/ids.txt" "$O" --login "$FIX/login.json" --subprofile lane-a >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 3 ] && [ "$(grep -c . "$S/invocations")" -eq 1 ] && ok "하위 프로필 갈래의 로그인 실패는 첫 줄에서 멈춘다(rc 3 · aside 1 번)" || no "로그인 실패 rc $rc · aside $(grep -c . "$S/invocations") 번"
+FAKE_PASSWORD=wrong "$PY" "$RUN" "$FIX/scenarios.json" "$D/ids.txt" "$O" --login "$FIX/login.json" --subprofile lane-a >/dev/null 2>&1
+FAKE_PASSWORD=wrong "$PY" "$RUN" "$FIX/scenarios.json" "$D/ids.txt" "$O" --login "$FIX/login.json" --subprofile lane-a >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 3 ] && [ "$(grep -c . "$S/invocations")" -eq 2 ] && ok "실패 2 번이 쌓이면 다음 실행은 줄을 돌리지 않는다(잠금 방지)" || no "로그인 실패 누적 rc $rc · aside $(grep -c . "$S/invocations") 번"
+
 echo "=== ④ 비밀 바이트가 결과 폴더 어디에도 없다"
 ENC=$("$PY" -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$SECRET")
 JENC=$("$PY" -c 'import sys,json;print(json.dumps(sys.argv[1])[1:-1])' "$SECRET")
-for r in run1 run2 run4; do
+for r in run1 run2 run4 sub1; do
   if grep -rqF -e "$SECRET" -e "$ENC" -e "$JENC" "$D/$r/out"; then no "$r 에 비밀 바이트가 남았다"; else ok "$r 에 비밀 원문 · URL 인코딩 · JSON 이스케이프 없음"; fi
 done
 [ -s "$D/run1/out/redactions.tsv" ] && ok "가림 기록이 남는다(가짜가 일부러 흘린 것을 잡았다)" || no "가림 기록 없음 — 탐지기가 안 돌았다"

@@ -2,6 +2,7 @@ const cfg = {"kind": "row", "id": "T-1-01", "base": "http://app.test", "path": "
 const WRITE_RE = /저장|적용|삭제|공개|발송|지우기|제거|복원|되돌리기|\b(?:save|apply|delete|remove|publish|send)\b/i;
 let P = null, cur = -1;
 const NET = [];
+const tab = (url) => cfg.subProfile ? openTab(url, {subProfile: cfg.subProfile}) : openTab(url);
 const emit = (tag, ...v) => console.log([tag, ...v].join('\t'));
 const sendFile = (name, data) => {
   const b = Buffer.from(data).toString('base64'), n = Math.max(1, Math.ceil(b.length / 16000));
@@ -88,6 +89,16 @@ async function whoami() {
     return {status: r.status, match: r.status === 200 && !!b && typeof b === 'object' && Object.values(b).some(v => v === account)};
   }, [cfg.whoami, cfg.account]).catch(() => ({status: -1, match: false}));
 }
+async function signIn(res) {
+  res.signIn = false;
+  for (const s of cfg.signIn) await act(s);
+  const end = Date.now() + cfg.loginMs;
+  while (!(await whoami()).match) { if (Date.now() > end) return; await sleep(500); }
+  res.signIn = true;
+  await takeNet();
+  NET.length = 0;
+  await go(cfg.path);
+}
 async function secret() {
   const r = await fetch(cfg.passwordUrl);
   if (!r.ok) throw new Error('비밀 전달 실패 ' + r.status);
@@ -159,7 +170,7 @@ async function refetchAll() {
   return got;
 }
 async function capture() {
-  if (cfg.passwordUrl || await P.locator('input[type=password]').count().catch(() => 1)) return false;
+  if ((cfg.passwordUrl && !cfg.signIn) || await P.locator('input[type=password]').count().catch(() => 1)) return false;
   sendFile('final.png', await P.screenshot());
   sendFile('final.snap.txt', (await snapshot(P)).tree);
   return true;
@@ -185,7 +196,8 @@ const fail = (e) => ({step: cur, do: cfg.steps[cur] ? cfg.steps[cur].do : 'open'
 async function main() {
   const res = {kind: cfg.kind, id: cfg.id, auth: null, obs: [], err: null, net: [], refetch: [], captured: false};
   try {
-    P = await openTab(cfg.base + cfg.path);
+    P = await tab(cfg.base + cfg.path);
+    if (cfg.signIn) await signIn(res);
     if (cfg.kind === 'row' && cfg.whoami) {
       res.auth = await whoami();
       if (!res.auth.match) { sendFile('@result', JSON.stringify(res)); return; }
@@ -205,4 +217,13 @@ async function main() {
   }
   sendFile('@result', JSON.stringify(res));
 }
-await main();
+if (cfg.subProfile) await subProfiles.create(cfg.subProfile);
+try {
+  await main();
+} finally {
+  if (cfg.subProfile) {
+    try { if (P && cfg.signOut) for (const s of cfg.signOut) await act(s); } catch {}
+    try { if (P) await closeTab(P); } catch {}
+    emit('E2E_CLEAN', cfg.subProfile, await subProfiles.remove(cfg.subProfile));
+  }
+}

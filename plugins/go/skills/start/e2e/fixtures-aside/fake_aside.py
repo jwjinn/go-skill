@@ -43,7 +43,26 @@ def get(url):
 
 with (state / 'invocations').open('a') as w:
     w.write(cfg['id'] + '\n')
-session = (state / 'session').read_text() if (state / 'session').exists() else ''
+window = 'incognito' if '--incognito' in args else 'normal'
+with (state / 'windows').open('a') as w:
+    w.write(window + '\n')
+limit = os.environ.get('FAKE_SUB_LIMIT')
+if window == 'normal' and limit == 'plain':
+    print('Error: Too many Sub-profiles are open', flush=True)
+    sys.exit(1)
+if window == 'normal' and limit == 'result':
+    send('@result', json.dumps({'kind': 'row', 'id': cfg['id'], 'err': {'step': -1, 'do': 'open', 'msg': 'Too many Sub-profiles are open'}}))
+    sys.exit(0)
+session = (state / 'session').read_text() if window == 'incognito' and (state / 'session').exists() else ''
+if cfg.get('signIn'):
+    status, pw = get(cfg['passwordUrl'])
+    print('typed ' + pw)
+    if status != 200 or pw != os.environ.get('FAKE_PASSWORD'):
+        send('@result', json.dumps({'kind': 'row', 'id': cfg['id'], 'signIn': False, 'auth': {'status': 401, 'match': False}}))
+        sys.exit(0)
+    session = cfg['account']
+    with (state / 'logins').open('a') as w:
+        w.write(cfg['account'] + '\n')
 
 if cfg['kind'] == 'login':
     status, pw = get(cfg['passwordUrl'])
